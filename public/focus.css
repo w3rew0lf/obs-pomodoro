@@ -1,8 +1,8 @@
 /* Full-screen device view: phone, tablet or PC. */
 @font-face {
-  font-family: "Bebas Neue";
-  src: url("/fonts/bebas-neue-latin-400-normal.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "Inter Timer"; /* Inter with optical sizes: tighter "display" shapes at large sizes */
+  src: url("/fonts/inter-latin-opsz-normal.woff2") format("woff2");
+  font-weight: 100 900;
   font-style: normal;
   font-display: block;
 }
@@ -54,15 +54,15 @@ button { font: inherit; color: inherit; }
 .mode { display: flex; align-items: center; gap: .6em; font-size: clamp(14px, 2.6vmin, 26px); font-weight: 650; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 .dot { width: .7em; height: .7em; border-radius: 50%; background: var(--accent); transition: background .6s; }
 .time {
-  font-family: "Bebas Neue", "Segoe UI", system-ui, sans-serif;
+  font-family: "Inter Timer", "Segoe UI", system-ui, sans-serif;
   --hk: 1; /* shrinks the height limit when the Save/Discard bar takes space */
-  font-size: min(46vw, calc(56vh * var(--hk))); font-weight: 400; font-synthesis: none; line-height: .9; letter-spacing: .01em;
+  font-size: min(30vw, calc(50vh * var(--hk))); font-weight: 700; font-optical-sizing: auto; line-height: 1; letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums; font-feature-settings: "tnum";
-  margin: .06em 0 .1em; padding-top: .04em; white-space: nowrap; transition: color .4s, opacity .4s;
+  margin: .08em 0 .16em; white-space: nowrap; transition: color .4s, opacity .4s;
 }
-.time.len6 { font-size: min(38vw, calc(52vh * var(--hk))); }
-.time.len7 { font-size: min(32vw, calc(48vh * var(--hk))); }
-.time.len8 { font-size: min(28vw, calc(44vh * var(--hk))); }
+.time.len6 { font-size: min(25.5vw, calc(46vh * var(--hk))); }
+.time.len7 { font-size: min(21.5vw, calc(42vh * var(--hk))); }
+.time.len8 { font-size: min(19vw, calc(38vh * var(--hk))); }
 .has-review .time { --hk: .86; }
 .progress { width: min(72vw, 900px); height: max(4px, .7vmin); border-radius: 99px; background: var(--track); overflow: hidden; }
 .bar { height: 100%; width: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0); transition: transform .9s linear, background .6s; }
@@ -167,9 +167,9 @@ button { font: inherit; color: inherit; }
 
 /* short landscape screens (phones on their side) */
 @media (max-height: 480px) {
-  .time { font-size: min(40vw, calc(66vh * var(--hk))); }
-  .time.len6 { font-size: min(34vw, calc(62vh * var(--hk))); }
-  .time.len7, .time.len8 { font-size: min(28vw, calc(56vh * var(--hk))); }
+  .time { font-size: min(26vw, calc(58vh * var(--hk))); }
+  .time.len6 { font-size: min(22vw, calc(54vh * var(--hk))); }
+  .time.len7, .time.len8 { font-size: min(18vw, calc(48vh * var(--hk))); }
   .goal { display: none; }
   .ui-shown .face { opacity: .15; transform: none; }
   .bottom { gap: 10px; padding-top: 24px; }
