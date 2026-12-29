@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Focus Timer · Control</title>
+<link rel="stylesheet" href="/control.css">
+</head>
+<body class="theme-dark">
+<header class="topbar">
+  <div class="brand"><span class="brand-dot"></span>Focus Timer</div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="focus" class="active">Focus</button>
+    <button data-tab="stats">Stats</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="overlay">Overlay &amp; OBS</button>
+  </nav>
+  <div class="conn" id="conn"><span class="conn-dot"></span><span id="connText">Connecting…</span></div>
+</header>
+
+<main>
+<!-- ============================== FOCUS ============================== -->
+<section class="tab active" id="tab-focus">
+  <div class="focus-grid">
+    <div class="card timer-card">
+      <div class="mode-tabs" id="modeTabs"></div>
+      <div class="face">
+        <div class="state-line"><span class="state-pill" id="statePill">Ready</span></div>
+        <div class="time" id="time">25:00</div>
+        <div class="progress"><div id="progress"></div></div>
+        <div class="task-line" id="taskLine"></div>
+      </div>
+      <div class="controls">
+        <button class="btn ghost" id="btnReset" title="Reset (R)">Reset</button>
+        <button class="btn primary big" id="btnToggle" title="Start / pause (Space)">Start</button>
+        <button class="btn ghost" id="btnSkip" title="Skip (S)">Skip</button>
+      </div>
+      <div class="adjust" id="adjust">
+        <button class="chip" data-adjust="-60000" title="↓">−1 min</button>
+        <button class="chip" data-adjust="60000" title="↑">+1 min</button>
+        <button class="chip" data-adjust="300000" title="Shift + ↑">+5 min</button>
+      </div>
+      <div class="cycle-line" id="cycleLine"></div>
+    </div>
+
+    <div class="side-col">
+      <div class="card today-card">
+        <div class="today-top">
+          <div><div class="k">Today</div><div class="big-num" id="todayNum">0 / 8</div></div>
+          <div class="today-meta">
+            <div><span class="k">Focus</span> <b id="todayFocus">0m</b></div>
+            <div><span class="k">Streak</span> <b id="todayStreak">0 days</b></div>
+          </div>
+        </div>
+        <div class="goalbar"><div id="todayBar"></div></div>
+      </div>
+
+      <div class="card tasks-card" id="tasksCard">
+        <div class="card-head">
+          <h2>Tasks</h2>
+          <div class="head-toggles">
+            <label class="switch"><input type="checkbox" data-setting="tasksEnabled"><i></i>Use tasks</label>
+            <label class="switch"><input type="checkbox" data-setting="showTasksInOverlay"><i></i>On overlay</label>
+          </div>
+        </div>
+        <div class="tasks-off" id="tasksOff">Task tracking is off. Sessions won't be attributed to a task.</div>
+        <form class="task-form" id="taskForm" autocomplete="off">
+          <input id="taskTitleIn" placeholder="Add a task…" maxlength="120">
+          <input id="taskEstIn" type="number" min="0" max="99" placeholder="Est." title="Estimated Pomodoros">
+          <button class="btn">Add</button>
+        </form>
+        <ul class="task-list" id="taskList"></ul>
+        <div class="tasks-foot"><span id="tasksSummary"></span><button class="link" id="clearDone">Clear completed</button></div>
+      </div>
+    </div>
+  </div>
+  <p class="shortcuts"><kbd>Space</kbd> start/pause · <kbd>R</kbd> reset · <kbd>S</kbd> skip · <kbd>1</kbd>–<kbd>9</kbd> switch mode · <kbd>↑</kbd>/<kbd>↓</kbd> ±1 min · <kbd>Shift</kbd>+<kbd>↑</kbd> +5 min</p>
+</section>
+
+<!-- ============================== STATS ============================== -->
+<section class="tab" id="tab-stats">
+  <div class="stat-tiles">
+    <div class="card tile">
+      <div class="k">Today's goal</div>
+      <div class="v" id="stToday">0 / 8</div>
+      <div class="goalbar"><div id="stGoalBar"></div></div>
+      <div class="s" id="stStreak">No streak yet</div>
+    </div>
+    <div class="card tile">
+      <div class="k">Focus time</div>
+      <div class="rows">
+        <div><span>Today</span><b id="stFocusToday">0m</b></div>
+        <div><span>This week</span><b id="stFocusWeek">0m</b></div>
+        <div><span>All time</span><b id="stFocusAll">0m</b></div>
+      </div>
+    </div>
+    <div class="card tile">
+      <div class="k">Completed Pomodoros</div>
+      <div class="rows">
+        <div><span>Today</span><b id="stDoneToday">0</b></div>
+        <div><span>This week</span><b id="stDoneWeek">0</b></div>
+        <div><span>All time</span><b id="stDoneAll">0</b></div>
+      </div>
+    </div>
+    <div class="card tile">
+      <div class="k">Not counted <span class="muted">(today · all time)</span></div>
+      <div class="rows">
+        <div><span>Skipped</span><b id="stSkipped">0 · 0</b></div>
+        <div><span>Abandoned</span><b id="stAbandoned">0 · 0</b></div>
+        <div><span>Discarded</span><b id="stDiscarded">0 · 0</b></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="card">
+      <h2>Last 7 days</h2>
+      <div class="week" id="weekChart"></div>
+    </div>
+    <div class="card">
+      <h2>By mode</h2>
+      <table class="tbl" id="byMode"></table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Completed tasks</h2><span class="muted" id="estSummary"></span></div>
+    <table class="tbl" id="taskHistory"></table>
+  </div>
+
+  <div class="card">
+    <h2>Session history</h2>
+    <table class="tbl" id="history"></table>
+  </div>
+
+  <div class="card">
+    <h2>Export &amp; reset</h2>
+    <div class="row wrap">
+      <a class="btn" href="/api/export.json">Export JSON</a>
+      <a class="btn" href="/api/export.csv">Export CSV</a>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="resetCycle">Restart long-break cycle</button>
+      <button class="btn danger" id="resetToday">Reset today's stats</button>
+      <button class="btn danger" id="resetAll">Reset all stats</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== SETTINGS ============================== -->
+<section class="tab" id="tab-settings">
+  <div class="settings-grid">
+    <div class="card span2">
+      <div class="card-head"><h2>Modes</h2><span class="muted" id="modesHint"></span></div>
+      <div class="modes" id="modesEditor"></div>
+      <div class="row">
+        <button class="btn ghost" id="addMode">Add mode</button>
+        <span class="spacer"></span>
+        <span class="muted" id="modesDirty"></span>
+        <button class="btn ghost" id="revertModes">Revert</button>
+        <button class="btn primary" id="saveModes">Save modes</button>
+      </div>
+      <h3>Cycle</h3>
+      <div class="form-grid">
+        <label>Return to after a break<select data-setting="cycle.focusModeId" data-options="focus"></select></label>
+        <label>Short break<select data-setting="cycle.shortBreakModeId" data-options="break"></select></label>
+        <label>Long break<select data-setting="cycle.longBreakModeId" data-options="break"></select></label>
+        <label>Long break every<span class="inline"><input type="number" min="0" max="12" data-setting="cycle.longBreakEvery"> focus sessions</span></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Flow</h2>
+      <label class="switch row-switch"><input type="checkbox" data-setting="autoAdvance"><i></i><span>Auto-advance<small>Move to the next mode when time runs out (no overtime).</small></span></label>
+      <label class="switch row-switch"><input type="checkbox" data-setting="autoStartBreaks"><i></i><span>Auto-start breaks<small>When a break is up next, start it straight away.</small></span></label>
+      <label class="switch row-switch"><input type="checkbox" data-setting="autoStartFocus"><i></i><span>Auto-start focus<small>When focus is up next after a break, start it straight away.</small></span></label>
+      <label class="switch row-switch"><input type="checkbox" data-setting="overtimeEnabled"><i></i><span>Overtime / grace period<small>Count up past zero instead of stopping.</small></span></label>
+    </div>
+
+    <div class="card">
+      <h2>Session review</h2>
+      <div class="form-grid one">
+        <label>When a Pomodoro finishes
+          <select data-setting="reviewMode"><option value="manual">Ask me to save or discard</option><option value="auto">Save automatically</option></select>
+        </label>
+        <label>Overlay while a review is pending
+          <select data-setting="overlayPending"><option value="badge">Show a "Pending review" badge</option><option value="hold">Hold the completion animation until I save</option><option value="none">Show nothing</option></select>
+        </label>
+        <label>Daily goal<span class="inline"><input type="number" min="0" max="50" data-setting="dailyGoal"> Pomodoros (0 = off)</span></label>
+      </div>
+      <label class="switch row-switch"><input type="checkbox" data-setting="logDiscarded"><i></i><span>Log discarded sessions<small>Keep a separate "discarded" count. They never count toward totals.</small></span></label>
+    </div>
+
+    <div class="card">
+      <h2>Sound</h2>
+      <label class="switch row-switch"><input type="checkbox" data-setting="sound.control"><i></i><span>Chime in this control panel</span></label>
+      <label class="switch row-switch"><input type="checkbox" data-setting="sound.overlay"><i></i><span>Chime in the OBS overlay<small>Off by default. In OBS, tick "Control audio via OBS" on the source.</small></span></label>
+      <label class="range">Volume<input type="range" min="0" max="1" step="0.05" data-setting="sound.volume"></label>
+      <button class="btn ghost" id="testChime">Test chime</button>
+    </div>
+
+    <div class="card">
+      <h2>Control panel</h2>
+      <div class="form-grid one">
+        <label>Theme<select data-setting="controlTheme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== OVERLAY ============================== -->
+<section class="tab" id="tab-overlay">
+  <div class="overlay-grid">
+    <div class="card preview-card">
+      <div class="card-head"><h2>Live preview</h2><span class="muted">1920 × 1080 canvas</span></div>
+      <div class="preview" id="previewBox"><iframe id="previewFrame" title="Overlay preview" src="/overlay?preview=1"></iframe></div>
+    </div>
+
+    <div class="card">
+      <h2>Layout</h2>
+      <div class="form-grid">
+        <label>Preset<select data-setting="overlay.layout"><option value="card">Compact card</option><option value="bar">Horizontal bar</option><option value="sidebar">Vertical sidebar</option></select></label>
+        <label>Position<select data-setting="overlay.position">
+          <option value="top-left">Top left</option><option value="top-center">Top centre</option><option value="top-right">Top right</option>
+          <option value="middle-left">Middle left</option><option value="center">Centre</option><option value="middle-right">Middle right</option>
+          <option value="bottom-left">Bottom left</option><option value="bottom-center">Bottom centre</option><option value="bottom-right">Bottom right</option>
+        </select></label>
+        <label>Edge margin (px)<input type="number" min="0" max="400" data-setting="overlay.margin"></label>
+        <label>Scale<span class="inline"><input type="range" min="0.5" max="2.5" step="0.05" data-setting="overlay.scale"><output id="scaleOut"></output></span></label>
+        <label>Theme<select data-setting="overlay.theme"><option value="dark">Dark</option><option value="light">Light</option><option value="transparent">Transparent</option></select></label>
+        <label>Density<select data-setting="overlay.density"><option value="expanded">Expanded</option><option value="compact">Compact</option></select></label>
+        <label>Accent colour<select data-setting="overlay.accentMode"><option value="mode">Follow the mode's colour</option><option value="custom">Custom</option></select></label>
+        <label>Custom accent<input type="color" data-setting="overlay.accent"></label>
+        <label>Tasks shown in lists<input type="number" min="1" max="12" data-setting="overlay.maxTasks"></label>
+      </div>
+      <h3>Widgets</h3>
+      <div class="widget-grid">
+        <label class="switch"><input type="checkbox" data-setting="overlay.widgets.countdown"><i></i>Countdown</label>
+        <label class="switch"><input type="checkbox" data-setting="overlay.widgets.progress"><i></i>Progress bar</label>
+        <label class="switch"><input type="checkbox" data-setting="overlay.widgets.dailyBadge"><i></i>Daily Pomodoro badge</label>
+        <label class="switch"><input type="checkbox" data-setting="overlay.widgets.activeTask"><i></i>Active task</label>
+        <label class="switch"><input type="checkbox" data-setting="overlay.widgets.taskList"><i></i>Task list</label>
+        <label class="switch"><input type="checkbox" data-setting="overlay.widgets.completedLog"><i></i>Completed-task log</label>
+        <label class="switch"><input type="checkbox" data-setting="showTasksInOverlay"><i></i>Show tasks on overlay (master)</label>
+      </div>
+    </div>
+
+    <div class="card span2 obs">
+      <h2>Add to OBS</h2>
+      <div class="url-row"><span class="k">Overlay URL</span><code id="urlOverlay"></code><button class="btn ghost small" data-copy="urlOverlay">Copy</button></div>
+      <div class="url-row"><span class="k">Control panel</span><code id="urlControl"></code><button class="btn ghost small" data-copy="urlControl">Copy</button></div>
+      <ol class="steps">
+        <li>In OBS, open your scene, click <b>+</b> under Sources and choose <b>Browser</b>.</li>
+        <li>Paste the overlay URL. Set <b>Width 1920</b> and <b>Height 1080</b> (or your canvas size).</li>
+        <li>Leave the default Custom CSS (it already makes the background transparent).</li>
+        <li>Optional: tick <b>Control audio via OBS</b> if you turned on the overlay chime.</li>
+        <li>Leave <b>Shutdown source when not visible</b> off. The timer lives on the server, so a reload never loses time.</li>
+      </ol>
+      <h3>Several sources, different looks</h3>
+      <p class="muted">Add URL parameters to override the settings above for one Browser Source only:</p>
+      <div class="url-row"><code>/overlay?layout=bar&amp;pos=top-center&amp;scale=0.9</code></div>
+      <div class="url-row"><code>/overlay?widgets=countdown,progress,dailyBadge&amp;theme=transparent</code></div>
+      <p class="muted">Parameters: <code>layout</code> (card, bar, sidebar), <code>pos</code> (e.g. bottom-right), <code>theme</code> (dark, light, transparent), <code>density</code> (expanded, compact), <code>scale</code>, <code>margin</code>, <code>accent</code> (hex without #), <code>widgets</code> (comma list of countdown, progress, activeTask, taskList, completedLog, dailyBadge).</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<div class="reviews" id="reviews" aria-live="polite"></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="/shared.js"></script>
+<script src="/control.js"></script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+services:
+  pomodoro:
+    build: .
+    image: pomodoro-obs
+    container_name: pomodoro-obs
+    restart: unless-stopped
+    init: true
+    # Linux only: the container must write to ./data as your user. If your user
+    # ID isn't 1000 (check with `id -u`), set PUID/PGID in a .env file.
+    # Docker Desktop on macOS/Windows handles this for you.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      # Only reachable from this computer. Change to "4545:4545" to open the
+      # control panel from your phone or other devices on your network.
+      - "127.0.0.1:4545:4545"
+    environment:
+      # Set this to your time zone so "today", streaks and the weekly stats
+      # roll over at your local midnight (the container otherwise uses UTC).
+      TZ: ${TZ:-UTC}
+    volumes:
+      # Your timer, tasks, settings and history: ./data/state.json
+      # (the same folder `npm start` uses).
+      - ./data:/data

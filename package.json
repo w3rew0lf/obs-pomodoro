@@ -1,0 +1,17 @@
+{
+  "name": "pomodoro-obs",
+  "version": "1.0.0",
+  "description": "Local Pomodoro timer with a real-time OBS overlay",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.22.3"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "private": true
+}

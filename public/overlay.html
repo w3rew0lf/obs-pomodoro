@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pomodoro Overlay</title>
+<link rel="stylesheet" href="/overlay.css">
+</head>
+<body class="loading">
+<div class="stage" id="stage">
+  <div class="ov-wrap">
+    <div class="ov" id="ov">
+      <div class="ov-timer w-countdown">
+        <div class="ov-head">
+          <span class="ov-dot"></span>
+          <span class="ov-mode" id="mode">Pomodoro</span>
+          <span class="ov-pill" id="pill"></span>
+        </div>
+        <div class="ov-time" id="time">25:00</div>
+        <div class="ov-progress w-progress"><div class="ov-bar" id="bar"></div></div>
+      </div>
+      <div class="ov-sec ov-task w-activeTask" id="activeTask">
+        <span class="ov-lbl">Now</span>
+        <span class="ov-task-title" id="taskTitle"></span>
+        <span class="ov-count" id="taskCount"></span>
+      </div>
+      <div class="ov-sec ov-badge w-dailyBadge" id="badge">
+        <div class="ov-badge-row"><span class="ov-lbl">Today</span><span class="ov-badge-num" id="badgeNum">0/8</span><span class="ov-streak" id="streak"></span></div>
+        <div class="ov-dots" id="dots"></div>
+      </div>
+      <div class="ov-sec ov-list w-taskList" id="listWrap">
+        <span class="ov-lbl">Up next</span>
+        <ul id="list"></ul>
+      </div>
+      <div class="ov-sec ov-list ov-log w-completedLog" id="logWrap">
+        <span class="ov-lbl">Done today</span>
+        <ul id="log"></ul>
+      </div>
+    </div>
+    <div class="celebrate" id="celebrate" aria-hidden="true">
+      <div class="cel-ring"></div>
+      <div class="cel-text" id="celText">Session complete</div>
+    </div>
+  </div>
+</div>
+<script src="/shared.js"></script>
+<script src="/overlay.js"></script>
+</body>
+</html>
