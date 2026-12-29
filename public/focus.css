@@ -182,3 +182,26 @@ button { font: inherit; color: inherit; }
   .has-review .time { --hk: .84; }
   .ui-shown .review { top: calc(64px + var(--safe-t)); }
 }
+
+/* ---------------- minimal black & white theme ---------------- */
+.theme-mono { --bg: #000; --text: #fff; --muted: rgba(255,255,255,.5); --track: rgba(255,255,255,.14); --accent: #fff !important; --over: #fff; }
+.theme-mono .ambient, .theme-mono .dot, .theme-mono .chip i { display: none; }
+.theme-mono .mode { font-weight: 500; letter-spacing: .3em; }
+.theme-mono .progress { height: 1px; width: min(56vw, 720px); }
+.theme-mono .pill { background: transparent; border: 1px solid rgba(255,255,255,.35); color: var(--muted); font-weight: 500; }
+.theme-mono .task { font-weight: 400; }
+.theme-mono .goal .dots i { background: transparent; border: 1px solid rgba(255,255,255,.4); }
+.theme-mono .goal .dots i.on { background: #fff; border-color: #fff; }
+.theme-mono.is-over .pill { background: #fff; color: #000; border-color: #fff; }
+.theme-mono.is-complete .pill { background: #fff; color: #000; }
+.theme-mono.is-paused .time { opacity: .3; }
+.theme-mono .top { background: none; }
+.theme-mono .bottom { background: linear-gradient(transparent, #000 40%); }
+.theme-mono .icon { background: transparent; border: 1px solid rgba(255,255,255,.25); }
+.theme-mono .round { background: transparent; border-color: rgba(255,255,255,.35); }
+.theme-mono .play { background: #fff; color: #000; box-shadow: none; }
+.theme-mono .chip { background: transparent; border-color: rgba(255,255,255,.2); }
+.theme-mono .chip.active { background: #fff; color: #000; border-color: #fff; }
+.theme-mono .conn { background: #fff; }
+.theme-mono .review { background: #000; border-color: rgba(255,255,255,.4); }
+.theme-mono .rv.save { background: #fff; color: #000; border-color: #fff; }

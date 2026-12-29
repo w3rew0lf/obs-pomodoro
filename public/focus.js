@@ -19,6 +19,7 @@
     exitFull: '<svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
     soundOn: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
     soundOff: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>',
+    theme: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>',
     gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   };
   $('btnReset').innerHTML = ICON.reset;
@@ -36,6 +37,23 @@
     $('btnSound').classList.toggle('off', !soundOn);
   }
   renderSound();
+
+  // theme: colour (default) or mono (black & white). ?theme=mono|color sets it for this device.
+  const urlTheme = new URLSearchParams(location.search).get('theme');
+  if (urlTheme === 'mono' || urlTheme === 'color') pref.set('theme', urlTheme);
+  let theme = pref.get('theme', 'color');
+  function applyTheme() {
+    body.classList.toggle('theme-mono', theme === 'mono');
+    document.querySelector('meta[name=theme-color]').content = theme === 'mono' ? '#000000' : '#0b0d10';
+    $('btnTheme').title = theme === 'mono' ? 'Switch to colour' : 'Switch to black & white';
+  }
+  $('btnTheme').innerHTML = ICON.theme;
+  $('btnTheme').addEventListener('click', () => {
+    theme = theme === 'mono' ? 'color' : 'mono';
+    pref.set('theme', theme);
+    applyTheme();
+  });
+  applyTheme();
 
   /* ------------------------------------------------------- show / hide UI */
   function showUI() {
@@ -146,7 +164,6 @@
     const mode = P.mode(S, t.modeId);
     body.classList.remove('loading');
     document.documentElement.style.setProperty('--accent', mode.color);
-    document.querySelector('meta[name=theme-color]').content = '#0b0d10';
 
     const paused = t.status === 'paused';
     const over = t.status === 'overtime' || (paused && t.phase === 'overtime');
@@ -222,6 +239,7 @@
     else if (e.key === 'r' || e.key === 'R') send('reset');
     else if (e.key === 's' || e.key === 'S' || e.key === 'n' || e.key === 'N') send('skip');
     else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+    else if (e.key === 't' || e.key === 'T') $('btnTheme').click();
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (!finished(S.timer)) send('adjust', { deltaMs: e.shiftKey ? 300000 : 60000 }); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); if (!finished(S.timer)) send('adjust', { deltaMs: e.shiftKey ? -300000 : -60000 }); }
     else if (/^[1-9]$/.test(e.key)) { const m = S.settings.modes[Number(e.key) - 1]; if (m) send('mode', { modeId: m.id }); }

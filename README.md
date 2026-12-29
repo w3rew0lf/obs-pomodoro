@@ -71,6 +71,7 @@ Open **`http://<this computer's IP>:4545/focus`** on any device on the same netw
 - **Tap anywhere** to show the controls: start/pause, reset, skip, ±1 / +5 minutes, switch mode, sound, full screen and a link to the control panel. They hide again after 4 seconds. On a PC, moving the mouse shows them, and the keyboard shortcuts work (plus `F` for full screen).
 - When a Pomodoro finishes, a **Save / Discard** bar stays on screen until you choose.
 - **Full screen:** tap the full-screen button. On iPhone (and for a cleaner look on Android), use **Add to Home Screen** from the browser's share menu and open it from the home-screen icon; it then opens full screen with no browser bar.
+- **Theme:** the half-circle button (or `T` on a keyboard) switches between colour and a minimal black-and-white look. Each device remembers its choice; `/focus?theme=mono` or `/focus?theme=color` sets it from a link or home-screen shortcut.
 - **Sound** is set per device with the speaker button. Browsers only allow sound after you've tapped the page once.
 - **Keeping the screen on:** browsers only allow a page to keep the screen awake over HTTPS or on `localhost`, so over your home network your phone may dim and lock. Set auto-lock / screen timeout to Never (or a long time) while you focus, or keep the device on a charger with the "stay awake while charging" option.
 - **Can't connect?** Check both devices are on the same network, and allow port 4545 through Windows Defender Firewall on the computer running the app (Windows Security → Firewall & network protection → Advanced settings → Inbound Rules → New Rule → Port → TCP 4545).
@@ -117,6 +118,7 @@ http://localhost:4545/overlay?widgets=countdown,progress,dailyBadge&theme=transp
 | `↑` / `↓` | +1 / −1 minute |
 | `Shift` + `↑` / `↓` | +5 / −5 minutes |
 | `F` | Full screen (focus view only) |
+| `T` | Colour / black-and-white theme (focus view only) |
 
 ## How it behaves
 
