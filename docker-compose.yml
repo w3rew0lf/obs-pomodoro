@@ -10,9 +10,10 @@ services:
     # Docker Desktop on macOS/Windows handles this for you.
     user: "${PUID:-1000}:${PGID:-1000}"
     ports:
-      # Only reachable from this computer. Change to "4545:4545" to open the
-      # control panel from your phone or other devices on your network.
-      - "127.0.0.1:4545:4545"
+      # Listens on all addresses so phones, tablets and other PCs on your network
+      # can use /focus and /control. There is no login: anyone on the network can
+      # control the timer. Use "127.0.0.1:4545:4545" to allow this computer only.
+      - "0.0.0.0:4545:4545"
     environment:
       # Set this to your time zone so "today", streaks and the weekly stats
       # roll over at your local midnight (the container otherwise uses UTC).

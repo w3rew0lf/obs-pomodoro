@@ -4,6 +4,7 @@ A local Pomodoro timer with two views:
 
 - **`/control`**: the control panel. Start, pause, reset, skip, adjust time, switch modes, manage tasks, review sessions, see stats and change settings.
 - **`/overlay`**: a transparent page for an OBS Browser Source. It updates live from the control panel.
+- **`/focus`**: a full-screen timer for a phone, tablet or second PC. Tap the screen to show the controls.
 
 Everything runs on your own computer. No accounts, no cloud, no internet needed after install.
 
@@ -49,18 +50,30 @@ The container restarts on its own after a reboot (as long as Docker is running),
 
 **Moving from an older version that used a Docker volume:** before switching, while the old container is still running, copy your data out with `docker compose cp pomodoro:/data/state.json ./data/state.json`. Then extract the new version over the old folder and run `docker compose up -d --build`. Once you've checked your history is there, `docker volume rm pomodoro-obs_pomodoro-data` removes the old volume.
 
-By default the port is published on `127.0.0.1` only, so nothing else on your network can reach it. To control the timer from your phone, change the `ports` line in `docker-compose.yml` to `"4545:4545"`. There's no login, so only do this on a network you trust. To use a different port on your computer, change the first number, e.g. `"127.0.0.1:5050:4545"`, and update the OBS URL to match.
+The port is published on all network addresses, so phones, tablets and other PCs on your network can open `/focus` and `/control` (see [Use it on a phone, tablet or another PC](#use-it-on-a-phone-tablet-or-another-pc)). There's no login, so anyone on your network can control the timer. To allow only this computer, change the `ports` line in `docker-compose.yml` to `"127.0.0.1:4545:4545"`. To use a different port, change the first number, e.g. `"0.0.0.0:5050:4545"`, and update your URLs to match.
 
 Without Compose, the same thing with plain Docker (run from the project folder):
 
 ```bash
 docker build -t pomodoro-obs .
 docker run -d --name pomodoro-obs --restart unless-stopped \
-  -p 127.0.0.1:4545:4545 -e TZ=Europe/London \
+  -p 4545:4545 -e TZ=Europe/London \
   --user "$(id -u):$(id -g)" -v "$(pwd)/data:/data" pomodoro-obs
 ```
 
 On Windows PowerShell, use `-v "${PWD}/data:/data"` and leave out the `--user` option.
+
+## Use it on a phone, tablet or another PC
+
+Open **`http://<this computer's IP>:4545/focus`** on any device on the same network, for example `http://192.168.1.20:4545/focus`. The control panel's **Overlay & OBS** tab shows this address (when the app runs directly with `npm start`, the terminal prints it too). With Docker, find the IP by running `ipconfig` on the computer running Docker and use its IPv4 address.
+
+- The big timer stays in sync with the control panel and OBS overlay. Start it on your phone and the overlay starts too.
+- **Tap anywhere** to show the controls: start/pause, reset, skip, ±1 / +5 minutes, switch mode, sound, full screen and a link to the control panel. They hide again after 4 seconds. On a PC, moving the mouse shows them, and the keyboard shortcuts work (plus `F` for full screen).
+- When a Pomodoro finishes, a **Save / Discard** bar stays on screen until you choose.
+- **Full screen:** tap the full-screen button. On iPhone (and for a cleaner look on Android), use **Add to Home Screen** from the browser's share menu and open it from the home-screen icon; it then opens full screen with no browser bar.
+- **Sound** is set per device with the speaker button. Browsers only allow sound after you've tapped the page once.
+- **Keeping the screen on:** browsers only allow a page to keep the screen awake over HTTPS or on `localhost`, so over your home network your phone may dim and lock. Set auto-lock / screen timeout to Never (or a long time) while you focus, or keep the device on a charger with the "stay awake while charging" option.
+- **Can't connect?** Check both devices are on the same network, and allow port 4545 through Windows Defender Firewall on the computer running the app (Windows Security → Firewall & network protection → Advanced settings → Inbound Rules → New Rule → Port → TCP 4545).
 
 ## Add the overlay to OBS
 
@@ -93,7 +106,7 @@ http://localhost:4545/overlay?widgets=countdown,progress,dailyBadge&theme=transp
 | `accent` | hex colour without `#`, e.g. `ff7a45` |
 | `widgets` | comma list of `countdown`, `progress`, `activeTask`, `taskList`, `completedLog`, `dailyBadge` |
 
-## Keyboard shortcuts (control panel)
+## Keyboard shortcuts (control panel and focus view)
 
 | Key | Action |
 |---|---|
@@ -103,6 +116,7 @@ http://localhost:4545/overlay?widgets=countdown,progress,dailyBadge&theme=transp
 | `1`–`9` | Switch to the first nine modes |
 | `↑` / `↓` | +1 / −1 minute |
 | `Shift` + `↑` / `↓` | +5 / −5 minutes |
+| `F` | Full screen (focus view only) |
 
 ## How it behaves
 
@@ -146,7 +160,7 @@ Set these as environment variables before `npm start`:
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `4545` | Port to listen on |
-| `HOST` | `127.0.0.1` | Set to `0.0.0.0` to open the control panel from your phone or another computer on your network. There's no login, so only do this on a network you trust. |
+| `HOST` | `0.0.0.0` | Listens on all addresses so other devices on your network can connect. There's no login, so anyone on your network can control the timer. Set to `127.0.0.1` to allow this computer only. |
 | `DATA_DIR` | `./data` | Where `state.json` is stored |
 
 Example: `PORT=5050 npm start` (macOS/Linux) or `set PORT=5050 && npm start` (Windows cmd).

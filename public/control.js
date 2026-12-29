@@ -448,6 +448,14 @@
   window.addEventListener('resize', fitPreview);
   $('urlOverlay').textContent = `${location.origin}/overlay`;
   $('urlControl').textContent = `${location.origin}/control`;
+  $('urlFocus').textContent = `${location.origin}/focus`;
+  fetch('/api/info').then((r) => r.json()).then((info) => {
+    const local = /^(localhost|127\.|\[::1\])/.test(location.host);
+    if (!local) return;
+    $('lanInfo').innerHTML = info.lanUrls && info.lanUrls.length
+      ? `On a phone, tablet or another PC on your network, open ${info.lanUrls.map((u) => `<code>${P.esc(u)}/focus</code>`).join(' or ')}.`
+      : `On a phone, tablet or another PC on your network, replace <code>localhost</code> with this computer's IP address (run <code>ipconfig</code> on Windows), e.g. <code>http://192.168.1.20:${P.esc(location.port || '80')}/focus</code>.`;
+  }).catch(() => {});
   qsa('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
     const text = $(b.dataset.copy).textContent;
     try { await navigator.clipboard.writeText(text); toast('Copied'); } catch (_) {

@@ -1,0 +1,252 @@
+(function () {
+  'use strict';
+  const P = window.Pomo;
+  const $ = (id) => document.getElementById(id);
+  const body = document.body;
+  const HIDE_AFTER_MS = 4000;
+  let S = null;
+  let lastText = '';
+  let hideTimer = null;
+  let wakeLock = null;
+  let wakeLockFailed = false;
+
+  const ICON = {
+    play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.2-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>',
+    reset: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>',
+    skip: '<svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7z"/><path d="M19 5v14"/></svg>',
+    full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+    exitFull: '<svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
+    soundOn: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
+    soundOff: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>',
+    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  };
+  $('btnReset').innerHTML = ICON.reset;
+  $('btnSkip').innerHTML = ICON.skip;
+  $('lnkControl').innerHTML = ICON.gear;
+
+  /* ------------------------------------------------ per-device preferences */
+  const pref = {
+    get(k, d) { try { const v = localStorage.getItem('pomo.focus.' + k); return v === null ? d : v; } catch (_) { return d; } },
+    set(k, v) { try { localStorage.setItem('pomo.focus.' + k, v); } catch (_) { /* ignore */ } },
+  };
+  let soundOn = pref.get('sound', 'on') === 'on';
+  function renderSound() {
+    $('btnSound').innerHTML = soundOn ? ICON.soundOn : ICON.soundOff;
+    $('btnSound').classList.toggle('off', !soundOn);
+  }
+  renderSound();
+
+  /* ------------------------------------------------------- show / hide UI */
+  function showUI() {
+    body.classList.add('ui-shown');
+    body.classList.remove('idle-cursor');
+    $('hint').classList.remove('show');
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(hideUI, HIDE_AFTER_MS);
+  }
+  function hideUI() {
+    clearTimeout(hideTimer);
+    body.classList.remove('ui-shown');
+    body.classList.add('idle-cursor');
+  }
+  const interactive = (el) => el.closest('button, a, .modes, .review');
+  document.addEventListener('pointerup', (e) => {
+    P.unlockAudio();
+    requestWakeLock();
+    if (interactive(e.target)) { showUI(); return; } // keep controls up while using them
+    if (body.classList.contains('ui-shown')) hideUI(); else showUI();
+  });
+  let lastMove = 0;
+  document.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || Date.now() - lastMove < 200) return;
+    lastMove = Date.now();
+    showUI();
+  });
+
+  /* -------------------------------------------------------------- actions */
+  async function send(action, data) {
+    try { await P.send(action, data); } catch (e) { flashNote(e.message); }
+  }
+  let noteTimer = null;
+  function flashNote(msg) {
+    $('note').textContent = msg;
+    showUI();
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(renderNote, 3500);
+  }
+  const finished = (t) => t.status === 'overtime' || t.status === 'complete' || (t.status === 'paused' && t.phase === 'overtime');
+
+  $('btnToggle').addEventListener('click', () => send('toggle'));
+  $('btnReset').addEventListener('click', () => send('reset'));
+  $('btnSkip').addEventListener('click', () => send('skip'));
+  $('adj').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-adjust]');
+    if (b) send('adjust', { deltaMs: Number(b.dataset.adjust) });
+  });
+  $('modes').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (b) send('mode', { modeId: b.dataset.mode });
+  });
+  $('review').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-decide]');
+    if (b && S && S.pending[0]) send('review', { id: S.pending[0].id, decision: b.dataset.decide, note: '' });
+  });
+  $('btnSound').addEventListener('click', () => {
+    soundOn = !soundOn;
+    pref.set('sound', soundOn ? 'on' : 'off');
+    renderSound();
+    if (soundOn) P.chime(S ? S.settings.sound.volume : 0.6, 'focus');
+  });
+
+  /* ------------------------------------------------------------ fullscreen */
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  const canFullscreen = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+  const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+  function toggleFullscreen() {
+    if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else {
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (req) Promise.resolve(req.call(el, { navigationUI: 'hide' })).catch(() => {});
+    }
+  }
+  function renderFull() { $('btnFull').innerHTML = fsEl() ? ICON.exitFull : ICON.full; }
+  $('btnFull').hidden = !canFullscreen || standalone;
+  $('btnFull').addEventListener('click', toggleFullscreen);
+  document.addEventListener('fullscreenchange', renderFull);
+  document.addEventListener('webkitfullscreenchange', renderFull);
+  renderFull();
+
+  /* --------------------------------------------- keep the screen switched on */
+  async function requestWakeLock() {
+    if (wakeLock || document.visibilityState !== 'visible') return;
+    if (!('wakeLock' in navigator)) { wakeLockFailed = true; renderNote(); return; }
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+      wakeLockFailed = false;
+    } catch (_) { wakeLockFailed = true; }
+    renderNote();
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') requestWakeLock(); });
+
+  function renderNote() {
+    const notes = [];
+    if (wakeLockFailed) notes.push("This browser can't keep the screen on over this connection, so set your device's auto-lock or sleep to Never while you focus.");
+    if (!canFullscreen && !standalone) notes.push('For full screen on iPhone, use Share → Add to Home Screen and open it from there.');
+    $('note').textContent = notes.join(' ');
+  }
+
+  /* --------------------------------------------------------------- render */
+  function render() {
+    if (!S) return;
+    const s = S.settings;
+    const t = S.timer;
+    const mode = P.mode(S, t.modeId);
+    body.classList.remove('loading');
+    document.documentElement.style.setProperty('--accent', mode.color);
+    document.querySelector('meta[name=theme-color]').content = '#0b0d10';
+
+    const paused = t.status === 'paused';
+    const over = t.status === 'overtime' || (paused && t.phase === 'overtime');
+    body.classList.toggle('is-paused', paused);
+    body.classList.toggle('is-over', over);
+    body.classList.toggle('is-complete', t.status === 'complete');
+
+    $('mode').textContent = mode.name;
+    $('pill').textContent = paused ? 'Paused'
+      : over ? 'Overtime'
+        : t.status === 'complete' ? (mode.kind === 'focus' ? 'Complete' : 'Break over')
+          : t.status === 'idle' ? 'Ready' : '';
+
+    // task
+    let task = '';
+    if (s.tasksEnabled && mode.kind === 'focus') {
+      const x = S.tasks.find((k) => k.id === (t.sessionId ? t.taskId : S.activeTaskId));
+      if (x) {
+        const cnt = x.estimate ? `${x.actual}/${x.estimate}` : x.actual ? `${x.actual}` : '';
+        task = `<span class="lbl">${t.sessionId ? 'Now' : 'Next'}</span>${P.esc(x.title)}${cnt ? `<span class="cnt">${cnt}</span>` : ''}`;
+      }
+    }
+    $('task').innerHTML = task;
+
+    // daily goal
+    const goal = S.stats.dailyGoal;
+    const done = S.stats.completed.today;
+    let g = '';
+    if (goal) {
+      g = goal <= 12 ? `<span class="dots">${Array.from({ length: goal }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('')}</span>` : '';
+      g += `<span>${done}/${goal} today${S.stats.streak ? ` · ${S.stats.streak}-day streak` : ''}</span>`;
+    } else if (done) g = `<span>${done} today</span>`;
+    $('goal').innerHTML = g;
+
+    // controls
+    $('btnToggle').innerHTML = t.status === 'running' || t.status === 'overtime' ? ICON.pause : ICON.play;
+    $('btnToggle').setAttribute('aria-label', { idle: 'Start', running: 'Pause', paused: 'Resume', overtime: 'Pause', complete: 'Start next' }[t.status]);
+    $('btnSkip').setAttribute('aria-label', finished(t) ? 'Next' : 'Skip');
+    document.querySelectorAll('#adj button').forEach((b) => { b.disabled = finished(t); });
+    $('modes').innerHTML = s.modes.map((m) =>
+      `<button class="chip ${m.id === t.modeId ? 'active' : ''}" data-mode="${m.id}"><i style="background:${m.color}"></i>${P.esc(m.name)}</button>`).join('');
+
+    // pending review
+    const p = s.reviewMode === 'manual' && S.pending[0];
+    $('review').hidden = !p;
+    body.classList.toggle('has-review', !!p);
+    if (p) $('reviewText').textContent = `${p.modeName} finished${S.pending.length > 1 ? ` (+${S.pending.length - 1})` : ''}`;
+
+    lastText = '';
+    tick();
+  }
+
+  function tick() {
+    if (!S) return;
+    const v = P.view(S);
+    if (v.text !== lastText) {
+      const el = $('time');
+      el.textContent = v.text;
+      el.className = 'time' + (v.text.length >= 6 ? ` len${Math.min(8, v.text.length)}` : '');
+      document.title = `${v.text} · ${P.mode(S, S.timer.modeId).name}`;
+      lastText = v.text;
+    }
+    $('bar').style.transform = `scaleX(${v.progress})`;
+    const now = new Date();
+    $('clock').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  /* ------------------------------------------------------------- keyboard */
+  document.addEventListener('keydown', (e) => {
+    if (!S || e.ctrlKey || e.metaKey || e.altKey) return;
+    showUI();
+    if (e.code === 'Space') { e.preventDefault(); send('toggle'); }
+    else if (e.key === 'r' || e.key === 'R') send('reset');
+    else if (e.key === 's' || e.key === 'S' || e.key === 'n' || e.key === 'N') send('skip');
+    else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (!finished(S.timer)) send('adjust', { deltaMs: e.shiftKey ? 300000 : 60000 }); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); if (!finished(S.timer)) send('adjust', { deltaMs: e.shiftKey ? -300000 : -60000 }); }
+    else if (/^[1-9]$/.test(e.key)) { const m = S.settings.modes[Number(e.key) - 1]; if (m) send('mode', { modeId: m.id }); }
+  });
+
+  /* -------------------------------------------------------------- connect */
+  P.connect({
+    state(s) { S = s; render(); },
+    signal(sig) {
+      if (!S) return;
+      if (sig.type === 'complete' || sig.type === 'celebrate') {
+        body.classList.remove('flash');
+        void body.offsetWidth;
+        body.classList.add('flash');
+        if (sig.type === 'complete' && soundOn) P.chime(S.settings.sound.volume, sig.kind);
+      }
+    },
+    status(ok) { $('conn').classList.toggle('bad', !ok); },
+  });
+  setInterval(tick, 250);
+
+  // first visit: show where the controls are, then get out of the way
+  renderNote();
+  $('hint').classList.add('show');
+  setTimeout(() => $('hint').classList.remove('show'), 3500);
+  body.classList.add('idle-cursor');
+  requestWakeLock();
+})();

@@ -47,7 +47,8 @@ kbd { font: 11px ui-monospace, Consolas, monospace; background: var(--card2); bo
 .tabs button { border: 0; background: none; color: var(--muted); font: inherit; font-weight: 600; padding: 6px 14px; border-radius: 7px; cursor: pointer; }
 .tabs button:hover { color: var(--text); }
 .tabs button.active { background: var(--card2); color: var(--text); }
-.conn { margin-left: auto; display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+.focus-link { margin-left: auto; }
+.conn { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
 .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: #f5a524; }
 .conn.ok .conn-dot { background: #30a46c; }
 .conn.bad .conn-dot { background: var(--danger); }

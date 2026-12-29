@@ -8,9 +8,10 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
 
 const PORT = Number(process.env.PORT) || 4545;
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || '0.0.0.0'; // all addresses, so phones/tablets on your network can connect
 const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json'); // timer, tasks, history
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json'); // modes, behaviour, overlay, sound
@@ -791,6 +792,7 @@ app.get('/', (req, res) => res.redirect('/control'));
 app.get('/favicon.ico', (req, res) => res.status(204).end());
 app.get('/control', page('control.html'));
 app.get('/overlay', page('overlay.html'));
+app.get('/focus', page('focus.html'));
 app.use(express.static(path.join(__dirname, 'public'), { etag: false, lastModified: false, setHeaders: noStore }));
 
 app.get('/events', (req, res) => {
@@ -807,6 +809,14 @@ app.get('/events', (req, res) => {
 });
 
 app.get('/api/state', (req, res) => { noStore(res); res.json(snapshot()); });
+
+function lanUrls() {
+  if (fs.existsSync('/.dockerenv')) return []; // container addresses are useless to other devices
+  return Object.values(os.networkInterfaces()).flat()
+    .filter((a) => a && a.family === 'IPv4' && !a.internal)
+    .map((a) => `http://${a.address}:${PORT}`);
+}
+app.get('/api/info', (req, res) => { noStore(res); res.json({ lanUrls: HOST === '0.0.0.0' || HOST === '::' ? lanUrls() : [] }); });
 
 const handle = (fn) => (req, res) => {
   try {
@@ -859,10 +869,17 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 const server = app.listen(PORT, HOST, () => {
-  const shown = HOST === '0.0.0.0' || HOST === '::' ? 'localhost' : HOST;
+  const all = HOST === '0.0.0.0' || HOST === '::';
+  const shown = all ? 'localhost' : HOST;
   console.log('\n  Pomodoro timer is running\n');
   console.log(`  Control panel : http://${shown}:${PORT}/control`);
   console.log(`  OBS overlay   : http://${shown}:${PORT}/overlay`);
+  console.log(`  Focus view    : http://${shown}:${PORT}/focus`);
+  if (all) {
+    const urls = lanUrls();
+    if (urls.length) for (const u of urls) console.log(`  On your network: ${u}/focus`);
+    else console.log(`\n  Other devices : http://<this computer's IP>:${PORT}/focus  (find the IP with ipconfig on the host)`);
+  }
   console.log(`  Settings      : ${SETTINGS_FILE}`);
   console.log(`  Timer & stats : ${STATE_FILE}\n`);
   console.log('  Press Ctrl+C to stop.\n');

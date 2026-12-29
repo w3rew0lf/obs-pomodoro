@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pomodoro">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<title>Pomodoro</title>
+<link rel="stylesheet" href="/focus.css">
+</head>
+<body class="loading">
+<div class="ambient" aria-hidden="true"></div>
+
+<main class="face" id="face">
+  <div class="mode"><span class="dot"></span><span id="mode">Pomodoro</span></div>
+  <div class="time" id="time">25:00</div>
+  <div class="progress"><div class="bar" id="bar"></div></div>
+  <div class="pill" id="pill"></div>
+  <div class="task" id="task"></div>
+  <div class="goal" id="goal"></div>
+</main>
+
+<div class="review" id="review" hidden>
+  <span id="reviewText">Pomodoro finished</span>
+  <button class="rv save" data-decide="save">Save</button>
+  <button class="rv" data-decide="discard">Discard</button>
+</div>
+
+<div class="ui" id="ui">
+  <header class="top">
+    <span class="conn" id="conn" title="Connection"></span>
+    <span class="clock" id="clock"></span>
+    <span class="spacer"></span>
+    <button class="icon" id="btnSound" aria-label="Sound on/off"></button>
+    <button class="icon" id="btnFull" aria-label="Full screen"></button>
+    <a class="icon" href="/control" aria-label="Control panel" id="lnkControl"></a>
+  </header>
+  <footer class="bottom">
+    <div class="modes" id="modes"></div>
+    <div class="main-row">
+      <button class="round" id="btnReset" aria-label="Reset"></button>
+      <button class="play" id="btnToggle" aria-label="Start"></button>
+      <button class="round" id="btnSkip" aria-label="Skip"></button>
+    </div>
+    <div class="adj" id="adj">
+      <button data-adjust="-60000">−1 min</button>
+      <button data-adjust="60000">+1 min</button>
+      <button data-adjust="300000">+5 min</button>
+    </div>
+    <div class="note" id="note"></div>
+  </footer>
+</div>
+
+<div class="hint" id="hint">Tap anywhere for controls</div>
+
+<script src="/shared.js"></script>
+<script src="/focus.js"></script>
+</body>
+</html>

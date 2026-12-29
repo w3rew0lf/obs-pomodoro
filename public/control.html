@@ -15,6 +15,7 @@
     <button data-tab="settings">Settings</button>
     <button data-tab="overlay">Overlay &amp; OBS</button>
   </nav>
+  <a class="btn ghost small focus-link" href="/focus" target="_blank" rel="noopener">Focus view ↗</a>
   <div class="conn" id="conn"><span class="conn-dot"></span><span id="connText">Connecting…</span></div>
 </header>
 
@@ -248,6 +249,8 @@
       <h2>Add to OBS</h2>
       <div class="url-row"><span class="k">Overlay URL</span><code id="urlOverlay"></code><button class="btn ghost small" data-copy="urlOverlay">Copy</button></div>
       <div class="url-row"><span class="k">Control panel</span><code id="urlControl"></code><button class="btn ghost small" data-copy="urlControl">Copy</button></div>
+      <div class="url-row"><span class="k">Focus view</span><code id="urlFocus"></code><button class="btn ghost small" data-copy="urlFocus">Copy</button></div>
+      <p class="muted" id="lanInfo"></p>
       <ol class="steps">
         <li>In OBS, open your scene, click <b>+</b> under Sources and choose <b>Browser</b>.</li>
         <li>Paste the overlay URL. Set <b>Width 1920</b> and <b>Height 1080</b> (or your canvas size).</li>
