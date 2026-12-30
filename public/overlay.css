@@ -1,5 +1,13 @@
 /* OBS overlay. Transparent page; only transform/opacity are animated. */
+@font-face {
+  font-family: "Inter Timer"; /* same bundled Inter as the focus view, for the timer digits */
+  src: url("/fonts/inter-latin-opsz-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
 :root {
+  --digits: #f2ece1; /* warm off-white timer digits (dark theme only) */
   --scale: 1;
   --margin: 48px;
   --accent: #e5484d;
@@ -24,6 +32,7 @@ body.loading .stage { opacity: 0; }
 body.theme-light {
   --panel: rgba(255, 255, 255, 0.93);
   --text: #15171b;
+  --digits: var(--text);
   --muted: rgba(21, 23, 27, 0.58);
   --line: rgba(0, 0, 0, 0.08);
   --track: rgba(0, 0, 0, 0.09);
@@ -32,6 +41,7 @@ body.theme-light {
 body.theme-transparent {
   --panel: transparent;
   --text: #ffffff;
+  --digits: var(--text);
   --muted: rgba(255, 255, 255, 0.82);
   --line: rgba(255, 255, 255, 0.22);
   --track: rgba(255, 255, 255, 0.28);
@@ -82,6 +92,7 @@ body.theme-transparent {
 }
 .ov-pill:empty { display: none; }
 .ov-time {
+  font-family: "Inter Timer", "Segoe UI", system-ui, sans-serif; font-optical-sizing: auto; color: var(--digits);
   font-size: 84px; font-weight: 700; line-height: 1; letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums; font-feature-settings: "tnum";
   margin: 8px 0 14px;
