@@ -8,6 +8,21 @@ A local Pomodoro timer with three views:
 
 Everything runs on your own computer. No accounts, no cloud, no internet needed after install.
 
+![The control panel during a focus session, with tasks, tags and today's goal](docs/screenshots/control-panel.png)
+
+| Focus view | On a phone | OBS overlay |
+|---|---|---|
+| ![Full-screen focus view](docs/screenshots/focus-view.png) | ![Focus view on a phone](docs/screenshots/focus-view-phone.png) | ![Timer card overlay on a stream scene](docs/screenshots/overlay.png) |
+
+<details>
+<summary>More screenshots: stats and the black-and-white focus view</summary>
+
+![Stats: today's goal, focus calendar, streaks and time by tag](docs/screenshots/stats.png)
+
+![Focus view in the black-and-white theme](docs/screenshots/focus-view-mono.png)
+
+</details>
+
 ## Download (easiest)
 
 Go to the **[latest release](https://github.com/w3rew0lf/obs-pomodoro/releases/latest)** and download the file for your computer. There's nothing else to install.

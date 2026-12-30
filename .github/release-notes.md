@@ -1,3 +1,5 @@
+![OBS Pomodoro: control panel, focus view and OBS overlay](https://raw.githubusercontent.com/w3rew0lf/obs-pomodoro/main/docs/screenshots/control-panel.png)
+
 ## Download
 
 Pick the file for your computer. There's nothing to install: download it, open it, and the control panel opens in your browser.
