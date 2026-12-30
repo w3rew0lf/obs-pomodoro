@@ -4,7 +4,8 @@
   "description": "Local Pomodoro timer with a real-time OBS overlay",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "build:app": "node scripts/build-app.js"
   },
   "license": "MIT",
   "dependencies": {
@@ -13,5 +14,9 @@
   "engines": {
     "node": ">=18"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6"
+  }
 }

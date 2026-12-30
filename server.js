@@ -10,9 +10,44 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 
+const { version: VERSION } = require('./package.json');
+
+// Running as the one-file app (Node single executable)? Then the pages are embedded in the
+// program and data goes in the user's app-data folder instead of next to the program.
+const SEA = (() => {
+  try {
+    const sea = require('node:sea');
+    return sea.isSea() ? sea : null;
+  } catch (_) { return null; }
+})();
+
+function appDataDir() {
+  const home = os.homedir();
+  if (process.platform === 'win32') return path.join(process.env.APPDATA || path.join(home, 'AppData', 'Roaming'), 'OBS Pomodoro');
+  if (process.platform === 'darwin') return path.join(home, 'Library', 'Application Support', 'OBS Pomodoro');
+  return path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'obs-pomodoro');
+}
+
 const PORT = Number(process.env.PORT) || 4545;
 const HOST = process.env.HOST || '0.0.0.0'; // all addresses, so phones/tablets on your network can connect
-const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : SEA ? appDataDir() : path.join(__dirname, 'data');
+const LOG_FILE = path.join(DATA_DIR, 'obs-pomodoro.log');
+
+// The downloaded app runs without a window (Windows/macOS), so keep a log in the data folder.
+if (SEA) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 1024 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.old');
+    const util = require('util');
+    for (const level of ['log', 'warn', 'error']) {
+      const orig = console[level].bind(console);
+      console[level] = (...args) => {
+        try { fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${level.toUpperCase().padEnd(5)} ${util.format(...args)}\n`); } catch (_) { /* ignore */ }
+        try { orig(...args); } catch (_) { /* no console attached */ }
+      };
+    }
+  } catch (_) { /* logging is best effort */ }
+}
 const STATE_FILE = path.join(DATA_DIR, 'state.json'); // timer, tasks, history
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json'); // modes, behaviour, overlay, sound
 
@@ -46,6 +81,12 @@ function defaultSettings() {
     overlayPending: 'badge', // badge | hold | none
     logDiscarded: true,
     dailyGoal: 8,
+    dailyFocusGoal: 200, // minutes of saved focus per day (0 = off)
+    tags: [
+      { id: 'study', name: 'Study', color: '#0090ff' },
+      { id: 'work', name: 'Work', color: '#f5a524' },
+      { id: 'coding', name: 'Coding', color: '#30a46c' },
+    ],
     tasksEnabled: true,
     showTasksInOverlay: true,
     sound: { control: true, overlay: false, volume: 0.6 },
@@ -60,7 +101,7 @@ function defaultSettings() {
       accent: '#ff7a45',
       density: 'expanded', // expanded | compact
       maxTasks: 4,
-      widgets: { countdown: true, progress: true, activeTask: true, taskList: false, completedLog: false, dailyBadge: true },
+      widgets: { countdown: true, progress: true, activeTask: true, taskList: false, completedLog: false, dailyBadge: true, goalRing: true },
     },
   };
 }
@@ -107,6 +148,26 @@ function sanitizeModes(modes, strict) {
   return out;
 }
 
+const MAX_TAGS = 30;
+function sanitizeTags(tags) {
+  if (!Array.isArray(tags)) {
+    if (tags !== undefined) console.warn('Settings: "tags" must be a list; using the default tags.');
+    return defaultSettings().tags;
+  }
+  const seen = new Set();
+  const out = [];
+  for (const t of tags.slice(0, MAX_TAGS)) {
+    if (!isObj(t)) continue;
+    const name = str(t.name, 24);
+    if (!name) continue;
+    let id = typeof t.id === 'string' && /^[\w-]{1,40}$/.test(t.id) ? t.id : uid();
+    if (seen.has(id)) id = uid();
+    seen.add(id);
+    out.push({ id, name, color: color(t.color, '#888888') });
+  }
+  return out;
+}
+
 function sanitizeSettings(raw, strict = false) {
   const d = defaultSettings();
   const s = isObj(raw) ? raw : {};
@@ -135,6 +196,8 @@ function sanitizeSettings(raw, strict = false) {
     overlayPending: oneOf(s.overlayPending, ['badge', 'hold', 'none'], d.overlayPending),
     logDiscarded: bool(s.logDiscarded, d.logDiscarded),
     dailyGoal: num(s.dailyGoal, 0, 50, d.dailyGoal),
+    dailyFocusGoal: num(s.dailyFocusGoal, 0, 1440, d.dailyFocusGoal),
+    tags: sanitizeTags(s.tags),
     tasksEnabled: bool(s.tasksEnabled, d.tasksEnabled),
     showTasksInOverlay: bool(s.showTasksInOverlay, d.showTasksInOverlay),
     sound: {
@@ -181,6 +244,8 @@ function idleTimer(mode) {
     sessionId: null,
     sessionStartedAt: null,
     taskId: null,
+    tagId: null,
+    distractions: 0,
     completedAt: null,
   };
 }
@@ -195,6 +260,7 @@ function defaultState() {
     tasks: [],
     archivedTasks: [],
     activeTaskId: null,
+    currentTagId: null, // tag given to the next focus session (kept until changed)
     pending: [],
     records: [],
     events: [],
@@ -298,6 +364,21 @@ const getMode = (id) => state.settings.modes.find((m) => m.id === id);
 const curMode = () => getMode(state.timer.modeId) || state.settings.modes[0];
 const firstOfKind = (kind) => state.settings.modes.find((m) => m.kind === kind);
 const findTask = (id) => id && (state.tasks.find((t) => t.id === id) || state.archivedTasks.find((t) => t.id === id));
+const getTag = (id) => (id ? state.settings.tags.find((t) => t.id === id) : null);
+const tagFields = (id) => {
+  const tag = getTag(id);
+  return { tagId: tag ? tag.id : null, tagName: tag ? tag.name : null, tagColor: tag ? tag.color : null };
+};
+function checkTagId(id) {
+  if (id === null || id === undefined || id === '') return null;
+  if (!getTag(id)) throw new UserError('Unknown tag.');
+  return id;
+}
+/** Apply a change to the current session's record, whether it's pending review or already saved. */
+function syncSessionRecord(sessionId, fn) {
+  if (!sessionId) return;
+  for (const rec of [state.pending.find((p) => p.id === sessionId), state.records.find((r) => r.id === sessionId)]) if (rec) fn(rec);
+}
 const inCountdownSession = (t) => !!t.sessionId && (t.status === 'running' || (t.status === 'paused' && t.phase === 'countdown'));
 const inOvertime = (t) => t.status === 'overtime' || (t.status === 'paused' && t.phase === 'overtime');
 const isFinished = (t) => inOvertime(t) || t.status === 'complete';
@@ -318,7 +399,7 @@ function logEvent(type, now) {
   const m = curMode();
   const task = findTask(t.taskId);
   state.events.push({
-    id: uid(), type, kind: m.kind, modeId: m.id, modeName: m.name, at: now,
+    id: uid(), type, kind: m.kind, modeId: m.id, modeName: m.name, at: now, sessionId: t.sessionId,
     elapsedMs: Math.max(0, countdownElapsed(t, now)), taskTitle: task ? task.title : null,
   });
 }
@@ -379,6 +460,8 @@ function startTimer(now) {
     t.sessionStartedAt = now;
     const active = curMode().kind === 'focus' && state.settings.tasksEnabled && state.tasks.find((x) => x.id === state.activeTaskId && !x.done);
     t.taskId = active ? active.id : null;
+    t.tagId = curMode().kind === 'focus' && getTag(state.currentTagId) ? state.currentTagId : null;
+    t.distractions = 0;
   }
   t.endTimestamp = now + t.remainingMs;
   t.status = 'running';
@@ -426,6 +509,7 @@ function completeCountdown(at) {
       plannedMs: t.durationMs, overtimeMs: 0, focusMs: t.durationMs,
       startedAt: t.sessionStartedAt || at - t.durationMs, completedAt: at,
       taskId: task ? task.id : null, taskTitle: task ? task.title : null, note: '',
+      ...tagFields(t.tagId), distractions: t.distractions || 0,
     };
     t.sessionId = base.id;
     if (s.reviewMode === 'auto') saveRecord(base, 'saved');
@@ -473,14 +557,16 @@ function adjust(delta, now) {
   }
 }
 
-function decide(id, decision, note, now) {
+function decide(id, decision, note, now, tagId) {
   const idx = state.pending.findIndex((p) => p.id === id);
   if (idx < 0) throw new UserError('That session was already reviewed.');
   const t = state.timer;
+  const tag = tagId === undefined ? undefined : checkTagId(tagId);
   const isCurrent = t.sessionId === id && isFinished(t);
   if (isCurrent) closeFinished(now);
   const [p] = state.pending.splice(idx, 1);
-  p.note = str(note, 280);
+  if (note !== undefined) p.note = str(note, 280);
+  if (tag !== undefined) Object.assign(p, tagFields(tag));
   if (decision === 'save') {
     saveRecord(p, 'saved');
     if (state.settings.overlayPending === 'hold') signal('celebrate', { kind: 'focus', modeName: p.modeName, color: p.color });
@@ -596,8 +682,41 @@ function runCommand(b) {
       adjust(num(b.deltaMs, -MAX_DURATION_MS, MAX_DURATION_MS, 0), now);
       break;
     case 'review':
-      decide(b.id, b.decision === 'save' ? 'save' : 'discard', b.note, now);
+      decide(b.id, b.decision === 'save' ? 'save' : 'discard', b.note, now, b.tagId);
       break;
+    case 'distraction': {
+      if (curMode().kind !== 'focus' || !t.sessionId || !(inCountdownSession(t) || inOvertime(t))) throw new UserError('Start a focus session first.');
+      t.distractions = (t.distractions || 0) + 1;
+      logEvent('distraction', now);
+      syncSessionRecord(t.sessionId, (rec) => { rec.distractions = t.distractions; });
+      break;
+    }
+    case 'distraction-undo': {
+      if (!t.sessionId || !t.distractions) throw new UserError('Nothing to undo.');
+      t.distractions -= 1;
+      for (let i = state.events.length - 1; i >= 0; i -= 1) {
+        const e = state.events[i];
+        if (e.type === 'distraction' && e.sessionId === t.sessionId) { state.events.splice(i, 1); break; }
+      }
+      syncSessionRecord(t.sessionId, (rec) => { rec.distractions = t.distractions; });
+      break;
+    }
+    case 'tag-set': {
+      const id = checkTagId(b.id);
+      state.currentTagId = id;
+      if (t.sessionId && curMode().kind === 'focus') {
+        t.tagId = id;
+        syncSessionRecord(t.sessionId, (rec) => Object.assign(rec, tagFields(id)));
+      }
+      break;
+    }
+    case 'record-update': {
+      const rec = state.records.find((r) => r.id === b.id) || state.pending.find((p) => p.id === b.id);
+      if (!rec) throw new UserError('Session not found.');
+      if (b.tagId !== undefined) Object.assign(rec, tagFields(checkTagId(b.tagId)));
+      if (b.note !== undefined) rec.note = str(b.note, 280);
+      break;
+    }
     case 'reset-cycle':
       state.cycle.focusCount = 0;
       break;
@@ -635,6 +754,8 @@ function updateSettings(patch, { replace = false } = {}) {
     const old = prev.modes.find((x) => x.id === m.id);
     if (t.status === 'idle' && old && old.minutes !== m.minutes) loadMode(m.id);
   }
+  if (state.currentTagId && !getTag(state.currentTagId)) state.currentTagId = null;
+  if (state.timer.tagId && !getTag(state.timer.tagId)) state.timer.tagId = null;
 }
 
 /* --------------------------------------------------------------- stats --- */
@@ -678,13 +799,64 @@ function computeStats(now) {
     v.focusMs += r.focusMs || 0;
     perDay.set(k, v);
   }
-  const countOn = (ts) => (perDay.get(dayKey(ts)) || { count: 0 }).count;
+  // A "goal day" meets every daily goal that is switched on (Pomodoros and/or focus minutes).
+  // With both goals off, any day with a saved Pomodoro counts.
+  const goalMs = s.dailyFocusGoal * 60000;
+  const anyGoal = s.dailyGoal > 0 || goalMs > 0;
+  const metDay = (v) => !!v && (anyGoal ? (s.dailyGoal <= 0 || v.count >= s.dailyGoal) && (goalMs <= 0 || v.focusMs >= goalMs) : v.count > 0);
+  const metOn = (ts) => metDay(perDay.get(dayKey(ts)));
 
   let streak = 0;
-  if (s.dailyGoal > 0) {
-    let d = countOn(today) >= s.dailyGoal ? today : addDays(today, -1);
-    while (countOn(d) >= s.dailyGoal && streak < 3650) { streak += 1; d = addDays(d, -1); }
+  {
+    let d = metOn(today) ? today : addDays(today, -1);
+    while (metOn(d) && streak < 3650) { streak += 1; d = addDays(d, -1); }
   }
+
+  // streak history: every run of consecutive goal days
+  const runs = [];
+  if (saved.length) {
+    let run = null;
+    const first = saved.reduce((a, r) => Math.min(a, r.completedAt), Infinity);
+    for (let d = startOfDay(first); d <= today; d = addDays(d, 1)) {
+      if (metOn(d)) {
+        if (run) { run.end = dayKey(d); run.days += 1; } else { run = { start: dayKey(d), end: dayKey(d), days: 1 }; runs.push(run); }
+      } else run = null;
+    }
+  }
+  const yesterdayKey = dayKey(addDays(today, -1));
+  for (const r of runs) r.current = r.end === dayKey(today) || (r.end === yesterdayKey && !metOn(today));
+  const longest = runs.reduce((best, r) => (!best || r.days >= best.days ? r : best), null);
+
+  // heatmap: the last 53 weeks, Monday-first columns
+  const days = [];
+  for (let d = addDays(startOfWeek(today), -52 * 7); d <= today; d = addDays(d, 1)) {
+    const v = perDay.get(dayKey(d));
+    days.push({ date: dayKey(d), count: v ? v.count : 0, focusMs: v ? v.focusMs : 0, met: metDay(v) });
+  }
+
+  // tags
+  const byTag = new Map();
+  for (const tg of s.tags) byTag.set(tg.id, { tagId: tg.id, name: tg.name, color: tg.color, count: 0, today: 0, week: 0, all: 0 });
+  for (const r of saved) {
+    const key = r.tagId || '';
+    if (!byTag.has(key)) {
+      byTag.set(key, key
+        ? { tagId: key, name: r.tagName || 'Removed tag', color: r.tagColor || '#888888', count: 0, today: 0, week: 0, all: 0, removed: true }
+        : { tagId: null, name: 'No tag', color: '#6b7280', count: 0, today: 0, week: 0, all: 0, untagged: true });
+    }
+    const v = byTag.get(key);
+    const ms = r.focusMs || 0;
+    v.count += 1;
+    v.all += ms;
+    if (r.completedAt >= week) v.week += ms;
+    if (r.completedAt >= today) v.today += ms;
+  }
+
+  // distractions
+  const dEv = state.events.filter((e) => e.type === 'distraction');
+  const dSaved = saved.reduce((a, r) => a + (r.distractions || 0), 0);
+  const dDay = new Map();
+  for (const e of dEv) dDay.set(dayKey(e.at), (dDay.get(dayKey(e.at)) || 0) + 1);
 
   const byMode = new Map();
   for (const m of s.modes.filter((x) => x.kind === 'focus')) byMode.set(m.id, { modeId: m.id, name: m.name, color: m.color, count: 0, today: 0, focusMs: 0 });
@@ -700,7 +872,7 @@ function computeStats(now) {
   for (let i = 6; i >= 0; i -= 1) {
     const ts = addDays(today, -i);
     const v = perDay.get(dayKey(ts)) || { count: 0, focusMs: 0 };
-    last7.push({ date: dayKey(ts), count: v.count, focusMs: v.focusMs });
+    last7.push({ date: dayKey(ts), count: v.count, focusMs: v.focusMs, distractions: dDay.get(dayKey(ts)) || 0 });
   }
 
   const focusEvents = state.events.filter((e) => e.kind === 'focus');
@@ -712,10 +884,28 @@ function computeStats(now) {
 
   return {
     dailyGoal: s.dailyGoal,
+    dailyFocusGoal: s.dailyFocusGoal,
     completed: { today: savedToday.length, week: savedWeek.length, all: saved.length },
     focusMs: { today: sumFocus(savedToday), week: sumFocus(savedWeek), all: sumFocus(saved) },
     streak,
+    streaks: {
+      current: streak,
+      longest: longest ? { start: longest.start, end: longest.end, days: longest.days } : null,
+      goalDays: runs.reduce((a, r) => a + r.days, 0),
+      history: runs.slice(-10).reverse(),
+    },
+    days,
     byMode: [...byMode.values()],
+    byTag: [...byTag.values()].filter((v) => !v.untagged || v.count),
+    distractions: {
+      today: dEv.filter((e) => e.at >= today).length,
+      week: dEv.filter((e) => e.at >= week).length,
+      all: dEv.length,
+      perSession: saved.length ? dSaved / saved.length : 0,
+      perHour: sumFocus(saved) ? dSaved / (sumFocus(saved) / 3600000) : 0,
+      cleanSessions: saved.filter((r) => !r.distractions).length,
+      savedSessions: saved.length,
+    },
     last7,
     honesty: {
       skipped: { today: countEv('skipped', today), all: countEv('skipped') },
@@ -747,6 +937,7 @@ function snapshot() {
     cycle: state.cycle,
     tasks: state.tasks,
     activeTaskId: state.activeTaskId,
+    currentTagId: getTag(state.currentTagId) ? state.currentTagId : null,
     pending: state.pending,
     stats: computeStats(now),
     limits: { minModes: MIN_MODES, maxModes: MAX_MODES },
@@ -786,14 +977,38 @@ const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '256kb' }));
 const noStore = (res) => res.set('Cache-Control', 'no-store, must-revalidate');
-const page = (file) => (req, res) => { noStore(res); res.sendFile(path.join(__dirname, 'public', file)); };
+
+// Files under public/: from disk normally, from inside the program in the one-file app.
+const embedded = new Map();
+if (SEA) {
+  for (const key of SEA.getAssetKeys()) {
+    if (key.startsWith('public/')) embedded.set(key.slice('public'.length), Buffer.from(SEA.getAsset(key)));
+  }
+}
+function sendPublic(res, rel) {
+  noStore(res);
+  if (!SEA) return res.sendFile(path.join(__dirname, 'public', rel));
+  const buf = embedded.get('/' + rel);
+  if (!buf) return res.status(404).end();
+  res.type(path.extname(rel)).send(buf);
+}
+const page = (file) => (req, res) => sendPublic(res, file);
 
 app.get('/', (req, res) => res.redirect('/control'));
 app.get('/favicon.ico', (req, res) => res.status(204).end());
 app.get('/control', page('control.html'));
 app.get('/overlay', page('overlay.html'));
 app.get('/focus', page('focus.html'));
-app.use(express.static(path.join(__dirname, 'public'), { etag: false, lastModified: false, setHeaders: noStore }));
+if (SEA) {
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    let rel;
+    try { rel = decodeURIComponent(req.path).replace(/^\/+/, ''); } catch (_) { return next(); }
+    return embedded.has('/' + rel) ? sendPublic(res, rel) : next();
+  });
+} else {
+  app.use(express.static(path.join(__dirname, 'public'), { etag: false, lastModified: false, setHeaders: noStore }));
+}
 
 app.get('/events', (req, res) => {
   res.writeHead(200, {
@@ -816,7 +1031,20 @@ function lanUrls() {
     .filter((a) => a && a.family === 'IPv4' && !a.internal)
     .map((a) => `http://${a.address}:${PORT}`);
 }
-app.get('/api/info', (req, res) => { noStore(res); res.json({ lanUrls: HOST === '0.0.0.0' || HOST === '::' ? lanUrls() : [] }); });
+app.get('/api/info', (req, res) => {
+  noStore(res);
+  res.json({ version: VERSION, app: !!SEA, canShutdown: !!SEA, lanUrls: HOST === '0.0.0.0' || HOST === '::' ? lanUrls() : [] });
+});
+
+// Downloaded app only: stop it from the control panel (it has no window to close).
+// Not offered under Docker or npm start, where the container or terminal manages the process.
+app.post('/api/shutdown', (req, res) => {
+  if (!SEA) return res.status(404).json({ error: 'Not available here.' });
+  res.json({ ok: true });
+  console.log('Stopped from the control panel.');
+  signal('shutdown', {});
+  setTimeout(shutdown, 300);
+});
 
 const handle = (fn) => (req, res) => {
   try {
@@ -843,9 +1071,10 @@ app.get('/api/export.csv', (req, res) => {
     const s = v === null || v === undefined ? '' : String(v);
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const rows = [['type', 'mode', 'kind', 'started_at', 'completed_at', 'planned_min', 'overtime_min', 'focus_min', 'task', 'note']];
-  for (const r of state.records) rows.push([r.type, r.modeName, r.kind, iso(r.startedAt), iso(r.completedAt), min(r.plannedMs), min(r.overtimeMs), min(r.focusMs), r.taskTitle, r.note]);
-  for (const e of state.events) rows.push([e.type, e.modeName, e.kind, '', iso(e.at), '', '', min(e.elapsedMs), e.taskTitle, '']);
+  const rows = [['type', 'mode', 'kind', 'started_at', 'completed_at', 'planned_min', 'overtime_min', 'focus_min', 'task', 'tag', 'distractions', 'note']];
+  const tagName = (r) => (r.tagId ? (getTag(r.tagId) || {}).name || r.tagName : '');
+  for (const r of state.records) rows.push([r.type, r.modeName, r.kind, iso(r.startedAt), iso(r.completedAt), min(r.plannedMs), min(r.overtimeMs), min(r.focusMs), r.taskTitle, tagName(r), r.distractions || 0, r.note]);
+  for (const e of state.events) rows.push([e.type, e.modeName, e.kind, '', iso(e.at), '', '', min(e.elapsedMs), e.taskTitle, '', '', '']);
   res.set('Content-Type', 'text/csv; charset=utf-8');
   res.set('Content-Disposition', `attachment; filename="pomodoro-history-${dayKey(Date.now())}.csv"`);
   res.send(rows.map((r) => r.map(q).join(',')).join('\r\n'));
@@ -853,39 +1082,115 @@ app.get('/api/export.csv', (req, res) => {
 
 /* --------------------------------------------------------------- start --- */
 
-loadState();
-persistNow(); // creates settings.json on first run / after upgrading
-watchSettingsFile();
-schedule();
-setInterval(checkTimer, 1000); // watchdog: covers sleep/wake and timer drift
-setInterval(() => sendAll('clock', { serverNow: Date.now() }), 10000);
-setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 15000);
+/** Open a page in the default browser (one-file app only; set NO_BROWSER=1 to skip). */
+function openBrowser(url) {
+  if (!SEA || process.env.NO_BROWSER) return;
+  const { spawn } = require('child_process');
+  const [cmd, args] = process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', url]]
+    : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  try {
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', () => console.log(`  Open ${url} in your browser.`));
+    child.unref();
+  } catch (_) { console.log(`  Open ${url} in your browser.`); }
+}
+
+/** Show a message box (downloaded app only: it has no window to print into). */
+function tellUser(message) {
+  if (!SEA) return;
+  const { spawnSync } = require('child_process');
+  try {
+    if (process.platform === 'win32') {
+      const ps = `Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('${message.replace(/'/g, "''")}', 'OBS Pomodoro') | Out-Null`;
+      spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps], { windowsHide: true, timeout: 10 * 60000 });
+    } else if (process.platform === 'darwin') {
+      const q = (s) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      spawnSync('osascript', ['-e', `display alert "OBS Pomodoro" message "${q(message)}"`], { timeout: 10 * 60000 });
+    } else if (!process.stdout.isTTY) {
+      spawnSync('zenity', ['--info', '--title=OBS Pomodoro', `--text=${message}`], { timeout: 10 * 60000 });
+    }
+  } catch (_) { /* the message is in the log either way */ }
+}
+
+/** Stop because something is wrong: log it, and in the downloaded app show it in a message box. */
+function failAndExit(message) {
+  console.error(message);
+  tellUser(`${message}\n\nDetails are in ${LOG_FILE}`);
+  process.exit(1);
+}
+
+/** Is OBS Pomodoro already running on this port? */
+function alreadyRunning() {
+  return new Promise((resolve) => {
+    const req = require('http').get({ host: '127.0.0.1', port: PORT, path: '/api/info', timeout: 1500 }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => resolve(false));
+  });
+}
 
 function shutdown() {
   try { persistNow(); } catch (_) { /* ignore */ }
   process.exit(0);
 }
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
 
-const server = app.listen(PORT, HOST, () => {
-  const all = HOST === '0.0.0.0' || HOST === '::';
-  const shown = all ? 'localhost' : HOST;
-  console.log('\n  Pomodoro timer is running\n');
-  console.log(`  Control panel : http://${shown}:${PORT}/control`);
-  console.log(`  OBS overlay   : http://${shown}:${PORT}/overlay`);
-  console.log(`  Focus view    : http://${shown}:${PORT}/focus`);
-  if (all) {
-    const urls = lanUrls();
-    if (urls.length) for (const u of urls) console.log(`  On your network: ${u}/focus`);
-    else console.log(`\n  Other devices : http://<this computer's IP>:${PORT}/focus  (find the IP with ipconfig on the host)`);
+async function main() {
+  const controlUrl = `http://localhost:${PORT}/control`;
+  if (SEA && (await alreadyRunning())) {
+    console.log(`\n  OBS Pomodoro is already running. Opening ${controlUrl}\n`);
+    openBrowser(controlUrl);
+    setTimeout(() => process.exit(0), 2500);
+    return;
   }
-  console.log(`  Settings      : ${SETTINGS_FILE}`);
-  console.log(`  Timer & stats : ${STATE_FILE}\n`);
-  console.log('  Press Ctrl+C to stop.\n');
-});
-server.on('error', (err) => {
-  if (err.code === 'EADDRINUSE') console.error(`Port ${PORT} is already in use. Try: PORT=4546 npm start`);
-  else console.error(err);
-  process.exit(1);
-});
+  if (SEA) {
+    process.on('uncaughtException', (err) => {
+      console.error('Something went wrong:', err && err.stack ? err.stack : err);
+      try { persistNow(); } catch (_) { /* ignore */ }
+      failAndExit(`OBS Pomodoro hit an error and stopped: ${err && err.message ? err.message : err}`);
+    });
+  }
+
+  loadState();
+  persistNow(); // creates settings.json on first run / after upgrading
+  watchSettingsFile();
+  schedule();
+  setInterval(checkTimer, 1000); // watchdog: covers sleep/wake and timer drift
+  setInterval(() => sendAll('clock', { serverNow: Date.now() }), 10000);
+  setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 15000);
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+  process.on('SIGHUP', shutdown); // Windows: the console window was closed
+
+  const server = app.listen(PORT, HOST, () => {
+    const all = HOST === '0.0.0.0' || HOST === '::';
+    const shown = all ? 'localhost' : HOST;
+    console.log(`\n  OBS Pomodoro ${VERSION} is running\n`);
+    console.log(`  Control panel : http://${shown}:${PORT}/control`);
+    console.log(`  OBS overlay   : http://${shown}:${PORT}/overlay`);
+    console.log(`  Focus view    : http://${shown}:${PORT}/focus`);
+    if (all) {
+      const urls = lanUrls();
+      if (urls.length) for (const u of urls) console.log(`  On your network: ${u}/focus`);
+      else console.log(`\n  Other devices : http://<this computer's IP>:${PORT}/focus  (find the IP with ipconfig on the host)`);
+    }
+    console.log(`  Settings      : ${SETTINGS_FILE}`);
+    console.log(`  Timer & stats : ${STATE_FILE}\n`);
+    if (SEA) {
+      console.log('  To stop OBS Pomodoro, use the power button in the control panel.\n');
+      openBrowser(controlUrl);
+    } else console.log('  Press Ctrl+C to stop.\n');
+  });
+  server.on('error', (err) => {
+    if (!SEA) {
+      console.error(err.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. Try: PORT=4546 npm start` : err);
+      process.exit(1);
+    }
+    failAndExit(err.code === 'EADDRINUSE'
+      ? `Another program is already using port ${PORT}, so OBS Pomodoro can't start. Close that program and open OBS Pomodoro again.`
+      : `OBS Pomodoro couldn't start: ${err.message}`);
+  });
+}
+
+main();

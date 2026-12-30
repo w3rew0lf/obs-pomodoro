@@ -79,6 +79,43 @@ button { font: inherit; color: inherit; }
 .goal .dots { display: flex; gap: max(5px, .9vmin); }
 .goal .dots i { width: max(8px, 1.3vmin); height: max(8px, 1.3vmin); border-radius: 50%; background: var(--track); }
 .goal .dots i.on { background: var(--accent); }
+.goal .ring { width: max(26px, 3.6vmin); height: max(26px, 3.6vmin); flex: none; }
+.goal .gtext b { color: var(--text); font-weight: 650; }
+.goal .live { color: var(--accent); font-weight: 600; }
+.ring circle { fill: none; stroke-width: 4; stroke-linecap: round; }
+.ring .ring-track { stroke: var(--track); }
+.ring .ring-fill { stroke: var(--accent); transition: stroke-dasharray .6s; }
+.ring .ring-live { stroke: color-mix(in srgb, var(--accent) 40%, transparent); }
+.ring.ring-done .ring-fill { stroke: #30a46c; }
+.mode-tag { display: inline-flex; align-items: center; gap: .45em; margin-left: .5em; padding-left: .9em; border-left: 1px solid var(--track); }
+.mode-tag:empty { display: none; }
+.mode-tag i { width: .55em; height: .55em; border-radius: 50%; }
+.dcount { margin-top: 1.6vmin; font-size: clamp(12px, 1.9vmin, 18px); color: var(--muted); font-weight: 550; }
+.dcount:empty { display: none; }
+
+/* "distraction logged" toast with Undo: stays visible with the controls hidden */
+.dtoast {
+  position: fixed; left: 50%; bottom: calc(24px + var(--safe-b)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; border-radius: 99px; z-index: 6;
+  background: rgba(30,33,40,.94); border: 1px solid rgba(255,255,255,.12); font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.dtoast[hidden] { display: none; }
+.ui-shown .dtoast { bottom: calc(var(--fh, 260px) - 18px); }
+
+/* popovers under the top bar (tag, ambient sound) */
+.pop {
+  position: absolute; right: calc(16px + var(--safe-r)); top: calc(66px + var(--safe-t)); width: min(380px, calc(100vw - 32px));
+  background: rgba(22,25,31,.97); border: 1px solid rgba(255,255,255,.12); border-radius: 16px; padding: 14px;
+  box-shadow: 0 16px 40px rgba(0,0,0,.5); pointer-events: auto; z-index: 4;
+}
+.pop[hidden] { display: none; }
+.pop-k { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+.pop-k .muted { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.pop-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pop-chips .muted { font-size: 13px; color: var(--muted); }
+.pop-vol { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.pop-vol input { flex: 1; accent-color: var(--accent); }
+.adj .distract { border-style: solid; border-color: color-mix(in srgb, var(--over) 55%, transparent); color: var(--text); margin-left: 6px; }
 
 .is-paused .time { opacity: .45; }
 .is-paused .bar, .is-paused .dot { filter: saturate(.2); opacity: .55; }
@@ -183,6 +220,14 @@ button { font: inherit; color: inherit; }
   .has-review .face { padding-top: calc(52px + var(--safe-t)); }
   .has-review .time { --hk: .84; }
   .ui-shown .review { top: calc(64px + var(--safe-t)); }
+  .dcount { display: none; }
+  .pop { top: calc(60px + var(--safe-t)); }
+}
+/* narrow phones: fewer top-bar buttons fit, so wrap the adjust row */
+@media (max-width: 420px) {
+  .top { gap: 6px; }
+  .icon { width: 40px; height: 40px; }
+  .adj { flex-wrap: wrap; justify-content: center; }
 }
 
 /* ---------------- minimal black & white theme ---------------- */
@@ -207,3 +252,9 @@ button { font: inherit; color: inherit; }
 .theme-mono .conn { background: #fff; }
 .theme-mono .review { background: #000; border-color: rgba(255,255,255,.4); }
 .theme-mono .rv.save { background: #fff; color: #000; border-color: #fff; }
+.theme-mono .mode-tag i { display: none; }
+.theme-mono .ring .ring-fill, .theme-mono .ring.ring-done .ring-fill { stroke: var(--digits); }
+.theme-mono .ring .ring-live { stroke: rgba(255,255,255,.3); }
+.theme-mono .goal .live { color: var(--text); }
+.theme-mono .pop, .theme-mono .dtoast { background: #000; border-color: rgba(255,255,255,.35); }
+.theme-mono .adj .distract { border-color: rgba(255,255,255,.45); }

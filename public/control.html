@@ -17,7 +17,19 @@
   </nav>
   <a class="btn ghost small focus-link" href="/focus" target="_blank" rel="noopener">Focus view ↗</a>
   <div class="conn" id="conn"><span class="conn-dot"></span><span id="connText">Connecting…</span></div>
+  <button class="power" id="btnPower" hidden title="Stop OBS Pomodoro" aria-label="Stop OBS Pomodoro">
+    <svg viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
+  </button>
 </header>
+
+<div class="stopped" id="stopped" hidden>
+  <div class="stopped-box">
+    <svg viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
+    <h2>OBS Pomodoro has stopped</h2>
+    <p>The timer, the OBS overlay and the focus view are off. Your settings and history are saved.</p>
+    <p class="muted">To start again, open the OBS Pomodoro app. This page reconnects by itself.</p>
+  </div>
+</div>
 
 <main>
 <!-- ============================== FOCUS ============================== -->
@@ -30,6 +42,7 @@
         <div class="time" id="time">25:00</div>
         <div class="progress"><div id="progress"></div></div>
         <div class="task-line" id="taskLine"></div>
+        <div class="tag-row" id="tagRow" title="Tag for focus sessions. Changing it during a session retags that session."></div>
       </div>
       <div class="controls">
         <button class="btn ghost" id="btnReset" title="Reset (R)">Reset</button>
@@ -40,6 +53,8 @@
         <button class="chip" data-adjust="-60000" title="↓">−1 min</button>
         <button class="chip" data-adjust="60000" title="↑">+1 min</button>
         <button class="chip" data-adjust="300000" title="Shift + ↑">+5 min</button>
+        <button class="chip distract" id="btnDistract" title="Got distracted (D)">Distracted</button>
+        <button class="link small-link" id="btnUndoDistract" title="Remove the last distraction from this session">Undo</button>
       </div>
       <div class="cycle-line" id="cycleLine"></div>
     </div>
@@ -54,6 +69,7 @@
           </div>
         </div>
         <div class="goalbar"><div id="todayBar"></div></div>
+        <div class="focus-goal" id="todayGoalMin"></div>
       </div>
 
       <div class="card tasks-card" id="tasksCard">
@@ -75,7 +91,7 @@
       </div>
     </div>
   </div>
-  <p class="shortcuts"><kbd>Space</kbd> start/pause · <kbd>R</kbd> reset · <kbd>S</kbd> skip · <kbd>1</kbd>–<kbd>9</kbd> switch mode · <kbd>↑</kbd>/<kbd>↓</kbd> ±1 min · <kbd>Shift</kbd>+<kbd>↑</kbd> +5 min</p>
+  <p class="shortcuts"><kbd>Space</kbd> start/pause · <kbd>R</kbd> reset · <kbd>S</kbd> skip · <kbd>1</kbd>–<kbd>9</kbd> switch mode · <kbd>↑</kbd>/<kbd>↓</kbd> ±1 min · <kbd>Shift</kbd>+<kbd>↑</kbd> +5 min · <kbd>D</kbd> distracted</p>
 </section>
 
 <!-- ============================== STATS ============================== -->
@@ -85,6 +101,7 @@
       <div class="k">Today's goal</div>
       <div class="v" id="stToday">0 / 8</div>
       <div class="goalbar"><div id="stGoalBar"></div></div>
+      <div class="focus-goal" id="stGoalMin"></div>
       <div class="s" id="stStreak">No streak yet</div>
     </div>
     <div class="card tile">
@@ -110,6 +127,38 @@
         <div><span>Abandoned</span><b id="stAbandoned">0 · 0</b></div>
         <div><span>Discarded</span><b id="stDiscarded">0 · 0</b></div>
       </div>
+    </div>
+    <div class="card tile">
+      <div class="k">Distractions</div>
+      <div class="rows">
+        <div><span>Today</span><b id="stDistToday">0</b></div>
+        <div><span>This week</span><b id="stDistWeek">0</b></div>
+        <div><span>Per session</span><b id="stDistPer">0</b></div>
+        <div><span>Clean sessions</span><b id="stDistClean">–</b></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Focus calendar</h2><span class="muted" id="heatSummary"></span></div>
+    <div class="heat-wrap"><div class="heat" id="heatmap"></div></div>
+    <div class="heat-legend"><span>Less</span><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>More</span><span class="spacer"></span><span><i class="met-mark"></i> goal met</span></div>
+  </div>
+
+  <div class="two-col">
+    <div class="card">
+      <h2>Streaks</h2>
+      <div class="streak-top">
+        <div><div class="k">Current</div><div class="big-num" id="skCurrent">0</div></div>
+        <div><div class="k">Longest</div><div class="big-num" id="skLongest">0</div><div class="muted small" id="skLongestDates"></div></div>
+        <div><div class="k">Goal days</div><div class="big-num" id="skGoalDays">0</div></div>
+      </div>
+      <div class="streak-list" id="streakList"></div>
+      <p class="muted small" id="skRule"></p>
+    </div>
+    <div class="card">
+      <h2>Where your time went</h2>
+      <table class="tbl" id="byTag"></table>
     </div>
   </div>
 
@@ -187,6 +236,7 @@
           <select data-setting="overlayPending"><option value="badge">Show a "Pending review" badge</option><option value="hold">Hold the completion animation until I save</option><option value="none">Show nothing</option></select>
         </label>
         <label>Daily goal<span class="inline"><input type="number" min="0" max="50" data-setting="dailyGoal"> Pomodoros (0 = off)</span></label>
+        <label>Daily focus goal<span class="inline"><input type="number" min="0" max="1440" step="5" data-setting="dailyFocusGoal"> minutes of saved focus (0 = off)</span></label>
       </div>
       <label class="switch row-switch"><input type="checkbox" data-setting="logDiscarded"><i></i><span>Log discarded sessions<small>Keep a separate "discarded" count. They never count toward totals.</small></span></label>
     </div>
@@ -197,6 +247,16 @@
       <label class="switch row-switch"><input type="checkbox" data-setting="sound.overlay"><i></i><span>Chime in the OBS overlay<small>Off by default. In OBS, tick "Control audio via OBS" on the source.</small></span></label>
       <label class="range">Volume<input type="range" min="0" max="1" step="0.05" data-setting="sound.volume"></label>
       <button class="btn ghost" id="testChime">Test chime</button>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Tags</h2><span class="muted">Label focus sessions to see where your time goes</span></div>
+      <div class="tags-ed" id="tagsEditor"></div>
+      <form class="tag-add" id="tagAddForm" autocomplete="off">
+        <input type="color" id="tagAddColor" value="#e5484d" aria-label="Tag colour">
+        <input id="tagAddName" placeholder="New tag, e.g. Reading" maxlength="24">
+        <button class="btn">Add tag</button>
+      </form>
     </div>
 
     <div class="card">
@@ -238,6 +298,7 @@
         <label class="switch"><input type="checkbox" data-setting="overlay.widgets.countdown"><i></i>Countdown</label>
         <label class="switch"><input type="checkbox" data-setting="overlay.widgets.progress"><i></i>Progress bar</label>
         <label class="switch"><input type="checkbox" data-setting="overlay.widgets.dailyBadge"><i></i>Daily Pomodoro badge</label>
+        <label class="switch"><input type="checkbox" data-setting="overlay.widgets.goalRing"><i></i>Focus-minutes goal ring</label>
         <label class="switch"><input type="checkbox" data-setting="overlay.widgets.activeTask"><i></i>Active task</label>
         <label class="switch"><input type="checkbox" data-setting="overlay.widgets.taskList"><i></i>Task list</label>
         <label class="switch"><input type="checkbox" data-setting="overlay.widgets.completedLog"><i></i>Completed-task log</label>
@@ -262,7 +323,7 @@
       <p class="muted">Add URL parameters to override the settings above for one Browser Source only:</p>
       <div class="url-row"><code>/overlay?layout=bar&amp;pos=top-center&amp;scale=0.9</code></div>
       <div class="url-row"><code>/overlay?widgets=countdown,progress,dailyBadge&amp;theme=transparent</code></div>
-      <p class="muted">Parameters: <code>layout</code> (card, bar, sidebar), <code>pos</code> (e.g. bottom-right), <code>theme</code> (dark, light, transparent), <code>density</code> (expanded, compact), <code>scale</code>, <code>margin</code>, <code>accent</code> (hex without #), <code>widgets</code> (comma list of countdown, progress, activeTask, taskList, completedLog, dailyBadge).</p>
+      <p class="muted">Parameters: <code>layout</code> (card, bar, sidebar), <code>pos</code> (e.g. bottom-right), <code>theme</code> (dark, light, transparent), <code>density</code> (expanded, compact), <code>scale</code>, <code>margin</code>, <code>accent</code> (hex without #), <code>widgets</code> (comma list of countdown, progress, activeTask, taskList, completedLog, dailyBadge, goalRing).</p>
     </div>
   </div>
 </section>

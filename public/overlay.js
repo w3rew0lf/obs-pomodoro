@@ -4,7 +4,8 @@
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
   const isPreview = params.has('preview');
-  const WIDGETS = ['countdown', 'progress', 'activeTask', 'taskList', 'completedLog', 'dailyBadge'];
+  const WIDGETS = ['countdown', 'progress', 'activeTask', 'taskList', 'completedLog', 'dailyBadge', 'goalRing'];
+  let goalSig = '';
   let S = null;
   let lastText = '';
   let lastSig = '';
@@ -62,6 +63,7 @@
       taskList: o.widgets.taskList && upNext.length > 0,
       completedLog: o.widgets.completedLog && doneToday.length > 0,
       dailyBadge: o.widgets.dailyBadge,
+      goalRing: o.widgets.goalRing !== false && (S.stats.dailyFocusGoal || 0) > 0,
     };
     WIDGETS.forEach((w) => document.querySelectorAll('.w-' + w).forEach((el) => el.classList.toggle('hidden', !show[w])));
     const anything = WIDGETS.some((w) => show[w]);
@@ -120,7 +122,19 @@
       `<li><span class="t">${P.esc(x.title)}</span><span class="c">${x.actual}</span></li>`).join('');
 
     lastText = '';
+    goalSig = '';
     tick();
+  }
+
+  function renderGoalRing() {
+    const fg = P.focusGoal(S);
+    if (!fg) return;
+    const sig = `${fg.saved.toFixed(3)}|${fg.live.toFixed(3)}|${P.dur(fg.savedMs + fg.liveMs)}`;
+    if (sig === goalSig) return;
+    goalSig = sig;
+    $('goalRingSvg').innerHTML = P.ring(fg.saved, fg.live);
+    // on stream, show the running total (saved + in progress) so viewers see it climb
+    $('goalNum').innerHTML = `<b>${P.dur(fg.savedMs + fg.liveMs)}</b> / ${P.dur(fg.goalMs)}`;
   }
 
   function startOfToday() {
@@ -141,6 +155,7 @@
       $('bar').style.transform = `scaleX(${v.progress})`;
       lastSig = sig;
     }
+    renderGoalRing();
   }
 
   function celebrate(kind) {
@@ -158,6 +173,8 @@
   P.connect({
     state(s) { S = s; render(); },
     signal(sig) {
+      // app stopped: hide rather than leave a frozen timer on stream; the next state brings it back
+      if (sig.type === 'shutdown') { document.body.classList.add('loading'); return; }
       if (!S) return;
       if ((sig.type === 'complete' && sig.celebrate) || sig.type === 'celebrate') {
         celebrate(sig.kind);

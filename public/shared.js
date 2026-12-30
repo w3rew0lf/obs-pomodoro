@@ -65,6 +65,43 @@
   };
 
   P.mode = (s, id) => s.settings.modes.find((m) => m.id === id) || s.settings.modes[0];
+  P.tag = (s, id) => (id ? s.settings.tags.find((t) => t.id === id) || null : null);
+
+  /** Focus time not saved yet: the session in progress plus any waiting for review. */
+  P.liveFocusMs = function (s) {
+    const t = s.timer;
+    const finished = t.status === 'overtime' || t.status === 'complete' || (t.status === 'paused' && t.phase === 'overtime');
+    let ms = 0;
+    for (const p of s.pending) if (!(p.id === t.sessionId && finished)) ms += p.focusMs || 0;
+    if (P.mode(s, t.modeId).kind !== 'focus' || !t.sessionId) return ms;
+    const v = P.view(s);
+    if (!finished) ms += Math.max(0, t.durationMs - v.ms);
+    else {
+      const p = s.pending.find((x) => x.id === t.sessionId);
+      ms += (p ? p.plannedMs : 0) + (v.over ? v.ms : 0);
+    }
+    return ms;
+  };
+
+  /** Progress ring: `saved` and `live` are fractions of the goal (live is drawn faintly after saved). */
+  P.ring = function (saved, live, cls) {
+    const a = Math.max(0, Math.min(1, saved || 0)) * 100;
+    const b = Math.max(0, Math.min(100 - a, (live || 0) * 100));
+    const arc = (k, len, off) => `<circle class="${k}" cx="18" cy="18" r="15.5" pathLength="100" stroke-dasharray="${len.toFixed(2)} 100" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
+    return `<svg class="ring ${cls || ''} ${a >= 100 ? 'ring-done' : ''}" viewBox="0 0 36 36" aria-hidden="true"><g transform="rotate(-90 18 18)">` +
+      `<circle class="ring-track" cx="18" cy="18" r="15.5"/>${b > 0.05 ? arc('ring-live', b, a) : ''}${a > 0.05 ? arc('ring-fill', a, 0) : ''}</g></svg>`;
+  };
+
+  /** Daily focus-minutes goal: { goalMs, savedMs, liveMs, saved, live } or null when off. */
+  P.focusGoal = function (s) {
+    const goalMs = (s.stats.dailyFocusGoal || 0) * 60000;
+    if (!goalMs) return null;
+    const savedMs = s.stats.focusMs.today;
+    const liveMs = P.liveFocusMs(s);
+    return { goalMs, savedMs, liveMs, saved: savedMs / goalMs, live: liveMs / goalMs };
+  };
+
+  P.audioCtx = function () { P.unlockAudio(); return ctx; };
 
   async function post(url, body) {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

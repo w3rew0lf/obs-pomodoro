@@ -1,0 +1,165 @@
+# Builds the one-file OBS Pomodoro app for Windows, macOS and Linux.
+#
+#   Push a tag like v1.1.0  ->  builds everything and publishes a GitHub release with the downloads.
+#   Run it by hand (Actions -> Release -> Run workflow)  ->  builds only; download from the run's artifacts.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write      # build provenance attestations
+  attestations: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: windows-x64 }
+          - { os: macos-latest, target: macos-arm64 }      # Apple silicon (M1 and newer)
+          - { os: macos-15-intel, target: macos-x64 }      # Intel Macs
+          - { os: ubuntu-latest, target: linux-x64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Set the version from the tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="$(node -p "require('./package.json').version")-dev.${GITHUB_RUN_NUMBER}"; fi
+          npm version "$v" --no-git-tag-version --allow-same-version
+          echo "Version: $v"
+
+      - name: Build the app
+        run: npm run build:app
+
+      - name: Smoke test
+        run: |
+          exe="$(ls dist/OBS-Pomodoro-* | head -1)"
+          # on macOS, test the copy inside the .app, which is what people download
+          if [[ "$RUNNER_OS" == macOS ]]; then exe="dist/OBS Pomodoro.app/Contents/MacOS/obs-pomodoro"; fi
+          data="$RUNNER_TEMP/pomo-data"
+          NO_BROWSER=1 PORT=4599 DATA_DIR="$data" "$exe" > "$RUNNER_TEMP/app.log" 2>&1 &
+          pid=$!
+          ok=""
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4599/api/state > /dev/null \
+              && curl -fsS http://127.0.0.1:4599/focus | grep -q '<title>' \
+              && curl -fsS -o /dev/null http://127.0.0.1:4599/fonts/inter-latin-opsz-normal.woff2; then ok=1; break; fi
+            sleep 1
+          done
+          kill $pid 2>/dev/null || true
+          if [[ "$RUNNER_OS" == Windows ]]; then taskkill //F //IM "$(basename "$exe")" > /dev/null 2>&1 || true; fi
+          cat "$RUNNER_TEMP/app.log" "$data/obs-pomodoro.log" 2>/dev/null || true
+          [ -n "$ok" ] || { echo "The app did not start or is missing files"; exit 1; }
+          test -f "$data/settings.json"
+
+      - name: Package
+        run: |
+          mkdir -p out pkg
+          exe="$(ls dist/OBS-Pomodoro-* | head -1)"
+          case "${{ matrix.target }}" in
+            windows-*) cp "$exe" "out/OBS-Pomodoro-${{ matrix.target }}.exe" ;;
+            macos-*)   ditto -c -k --keepParent "dist/OBS Pomodoro.app" "out/OBS-Pomodoro-${{ matrix.target }}.zip" ;;
+            linux-*)   cp "$exe" pkg/obs-pomodoro; chmod +x pkg/obs-pomodoro
+                       tar -C pkg -czf "out/OBS-Pomodoro-${{ matrix.target }}.tar.gz" obs-pomodoro ;;
+          esac
+          ls -l out
+
+      - name: SHA-256
+        run: |
+          cd out
+          for f in *; do
+            if command -v sha256sum > /dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi
+          done | tee "$RUNNER_TEMP/sha256.txt"
+          {
+            echo "### SHA-256 (${{ matrix.target }})"
+            echo '```'
+            cat "$RUNNER_TEMP/sha256.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Signed record that this file was built by this workflow from this commit.
+      # Check with: gh attestation verify <file> --repo <owner>/<repo>
+      - name: Attest build provenance
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: out/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OBS-Pomodoro-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd out
+          sha256sum OBS-Pomodoro-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Release notes
+        run: |
+          {
+            cat .github/release-notes.md
+            echo
+            echo "## Verify your download"
+            echo
+            echo "Each file's SHA-256 hash (also in \`SHA256SUMS.txt\`):"
+            echo
+            echo "| File | SHA-256 |"
+            echo "|---|---|"
+            while read -r hash file; do echo "| \`${file#\*}\` | \`$hash\` |"; done < out/SHA256SUMS.txt
+            echo
+            echo "Compute the hash of the file you downloaded and check it matches:"
+            echo
+            echo "- **Windows** (PowerShell): \`Get-FileHash .\\OBS-Pomodoro-windows-x64.exe -Algorithm SHA256\` (it shows the hash in capitals; that's fine)"
+            echo "- **Mac**: \`shasum -a 256 OBS-Pomodoro-macos-arm64.zip\`"
+            echo "- **Linux**: \`sha256sum -c SHA256SUMS.txt --ignore-missing\`"
+            echo
+            echo "Every file also has a signed build provenance attestation, which proves it was built by this repository's GitHub Actions workflow from the tagged source code. With the [GitHub CLI](https://cli.github.com):"
+            echo
+            echo '```'
+            echo "gh attestation verify OBS-Pomodoro-windows-x64.exe --repo ${GITHUB_REPOSITORY}"
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* \
+            --title "OBS Pomodoro ${GITHUB_REF_NAME}" \
+            --notes "$(cat "$RUNNER_TEMP/notes.md")" \
+            --generate-notes

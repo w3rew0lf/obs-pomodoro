@@ -115,6 +115,21 @@ body.theme-transparent {
 .ov-dots.as-bar { display: block; height: 6px; border-radius: 99px; background: var(--track); overflow: hidden; }
 .ov-dots.as-bar b { display: block; height: 100%; background: var(--accent); }
 
+.ov-goal { display: flex; align-items: center; gap: 14px; }
+.ov-ring { width: 46px; height: 46px; flex: none; }
+.ov-ring .ring { width: 100%; height: 100%; display: block; }
+.ring circle { fill: none; stroke-width: 4; stroke-linecap: round; }
+.ring .ring-track { stroke: var(--track); }
+.ring .ring-fill { stroke: var(--accent); transition: stroke-dasharray .6s; }
+.ring .ring-live { stroke: color-mix(in srgb, var(--accent) 45%, transparent); }
+.ring.ring-done .ring-fill { stroke: #30a46c; }
+.ov-goal-text { display: flex; flex-direction: column; gap: 2px; }
+.ov-goal-num { font-size: 18px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ov-goal-num b { color: var(--text); font-size: 20px; font-weight: 700; }
+.density-compact .ov-ring { width: 36px; height: 36px; }
+.density-compact .ov-goal-num { font-size: 15px; }
+.density-compact .ov-goal-num b { font-size: 17px; }
+
 .ov-list ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
 .ov-list li { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 500; min-width: 0; }
 .ov-list li span.t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

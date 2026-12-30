@@ -34,6 +34,25 @@
     return same ? `Today ${fmtTime(ts)}` : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${fmtTime(ts)}`;
   };
   const isFinished = (t) => t.status === 'overtime' || t.status === 'complete' || (t.status === 'paused' && t.phase === 'overtime');
+  const canDistract = (s) => {
+    const t = s.timer;
+    const live = t.status === 'running' || t.status === 'overtime' || t.status === 'paused';
+    return P.mode(s, t.modeId).kind === 'focus' && !!t.sessionId && live;
+  };
+  const tagLabel = (id, fallbackName, fallbackColor) => {
+    const tg = P.tag(S, id);
+    const name = tg ? tg.name : id ? fallbackName || 'Removed tag' : '';
+    const color = tg ? tg.color : fallbackColor || '#888';
+    return name ? `<span class="ttag"><i style="background:${color}"></i>${P.esc(name)}</span>` : '';
+  };
+  const tagOptions = (sel) => `<option value="">No tag</option>` + S.settings.tags.map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${P.esc(x.name)}</option>`).join('');
+  const goalHtml = (fg) => {
+    if (!fg) return '';
+    const live = fg.liveMs >= 60000 ? ` <span class="live">+${P.dur(fg.liveMs)} in progress</span>` : '';
+    const left = fg.goalMs - fg.savedMs;
+    return `${P.ring(fg.saved, fg.live)}<div><div><b>${P.dur(fg.savedMs)}</b> of ${P.dur(fg.goalMs)} focus${live}</div>` +
+      `<div class="small">${left > 0 ? `${P.dur(left)} to go` : 'Focus goal reached'}</div></div>`;
+  };
 
   /* ---------------------------------------------------------------- tabs */
   function showTab(name) {
@@ -74,7 +93,7 @@
     $('btnToggle').textContent = { idle: 'Start', running: 'Pause', paused: 'Resume', overtime: 'Pause', complete: 'Start next' }[t.status];
     $('btnSkip').textContent = isFinished(t) ? 'Next' : 'Skip';
     $('btnSkip').title = isFinished(t) ? 'Finish and go to the next mode (S)' : 'Skip to the next mode (S)';
-    qsa('#adjust button').forEach((b) => { b.disabled = isFinished(t); });
+    qsa('#adjust [data-adjust]').forEach((b) => { b.disabled = isFinished(t); });
 
     // task line
     const curTask = S.tasks.find((x) => x.id === t.taskId);
@@ -85,6 +104,18 @@
     else if (active && mode.kind === 'focus') tl = `Next up: <b>${P.esc(active.title)}</b>`;
     else if (mode.kind === 'focus') tl = 'No active task';
     $('taskLine').innerHTML = tl;
+
+    // session tag (focus only) and distractions
+    const curTag = t.sessionId && mode.kind === 'focus' ? t.tagId : S.currentTagId;
+    $('tagRow').innerHTML = s.tags.length && mode.kind === 'focus'
+      ? [{ id: '', name: 'No tag', color: '' }, ...s.tags].map((x) =>
+        `<button class="tchip ${(x.id || null) === (curTag || null) ? 'active' : ''}" data-tag="${x.id}" style="--tc:${x.color || 'var(--line)'}">${x.color ? `<i style="background:${x.color}"></i>` : ''}${P.esc(x.name)}</button>`).join('')
+      : '';
+    const dOk = canDistract(S);
+    const dn = t.distractions || 0;
+    $('btnDistract').hidden = !dOk;
+    $('btnDistract').textContent = dn ? `Distracted · ${dn}` : 'Distracted';
+    $('btnUndoDistract').hidden = !(dOk && dn);
 
     // cycle
     const every = s.cycle.longBreakEvery;
@@ -99,7 +130,9 @@
     renderStats();
     fillSettings();
     renderModesEditor();
+    renderTagsEditor();
     lastText = '';
+    tick.goalSig = '';
     tick();
   }
 
@@ -112,6 +145,13 @@
       lastText = v.text;
     }
     $('progress').style.transform = `scaleX(${v.progress})`;
+    const fg = P.focusGoal(S);
+    const gsig = fg ? `${fg.saved.toFixed(3)}|${fg.live.toFixed(3)}|${P.dur(fg.liveMs)}` : '-';
+    if (gsig !== tick.goalSig) {
+      tick.goalSig = gsig;
+      $('todayGoalMin').innerHTML = goalHtml(fg);
+      $('stGoalMin').innerHTML = goalHtml(fg);
+    }
     const ot = document.querySelector('[data-live-ot]');
     if (ot) ot.textContent = `+${P.fmt(v.ms, false)} overtime`;
   }
@@ -245,11 +285,16 @@
   function renderReviews() {
     const box = $('reviews');
     const t = S.timer;
-    const sig = S.pending.map((p) => p.id + ':' + p.overtimeMs).join(',') + '|' + t.sessionId + t.status + t.phase;
+    const sig = S.pending.map((p) => [p.id, p.overtimeMs, p.tagId, p.distractions].join(':')).join(',') + '|' + t.sessionId + t.status + t.phase + '|' + S.settings.tags.map((x) => x.id + x.name).join();
     if (sig === reviewSig) return;
     reviewSig = sig;
     const notes = {};
-    qsa('.review', box).forEach((el) => { notes[el.dataset.id] = el.querySelector('input').value; });
+    const tags = {};
+    qsa('.review', box).forEach((el) => {
+      notes[el.dataset.id] = el.querySelector('input').value;
+      const sel = el.querySelector('select');
+      if (sel && sel.dataset.touched) tags[el.dataset.id] = sel.value;
+    });
     const hadFocus = box.contains(document.activeElement) ? document.activeElement.closest('.review') : null;
     const focusId = hadFocus && hadFocus.dataset.id;
     box.innerHTML = S.pending.map((p) => {
@@ -259,6 +304,8 @@
         <div class="title"><span>${P.esc(p.modeName)} finished</span><span class="muted">${fmtTime(p.completedAt)}</span></div>
         <div class="meta">${P.dur(p.plannedMs)} planned${p.taskTitle ? ` · ${P.esc(p.taskTitle)}` : ''} ${ot ? '· ' + ot : ''}</div>
         <input placeholder="Quick note (optional)" maxlength="280" value="${P.esc(notes[p.id] || '')}">
+        ${S.settings.tags.length ? `<select aria-label="Tag" ${tags[p.id] !== undefined ? 'data-touched="1"' : ''}>${tagOptions(tags[p.id] !== undefined ? tags[p.id] : p.tagId)}</select>` : ''}
+        ${p.distractions ? `<div class="meta">${p.distractions} distraction${p.distractions === 1 ? '' : 's'} logged</div>` : ''}
         <div class="acts"><button class="btn primary" data-decide="save">Save</button><button class="btn ghost" data-decide="discard">Discard</button></div>
         <div class="hint">${live ? 'Overtime counts toward this session until you decide.' : 'You can decide later; the timer keeps going.'}</div>
       </div>`;
@@ -269,14 +316,18 @@
     const btn = e.target.closest('[data-decide]');
     if (!btn) return;
     const card = btn.closest('.review');
-    send('review', { id: card.dataset.id, decision: btn.dataset.decide, note: card.querySelector('input').value });
+    send('review', reviewPayload(card, btn.dataset.decide));
   });
+  $('reviews').addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') e.target.dataset.touched = '1'; });
   $('reviews').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
-      const card = e.target.closest('.review');
-      send('review', { id: card.dataset.id, decision: 'save', note: e.target.value });
-    }
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT') send('review', reviewPayload(e.target.closest('.review'), 'save'));
   });
+  function reviewPayload(card, decision) {
+    const sel = card.querySelector('select');
+    const out = { id: card.dataset.id, decision, note: card.querySelector('input').value };
+    if (sel) out.tagId = sel.value || null;
+    return out;
+  }
 
   /* --------------------------------------------------------------- stats */
   function renderStats() {
@@ -284,8 +335,16 @@
     const goal = st.dailyGoal;
     $('stToday').textContent = goal ? `${st.completed.today} / ${goal}` : `${st.completed.today}`;
     $('stGoalBar').style.width = goal ? `${Math.min(100, (st.completed.today / goal) * 100)}%` : '0%';
-    $('stStreak').textContent = !goal ? 'Set a daily goal in Settings to track streaks.'
-      : st.streak ? `${st.streak}-day streak of hitting your goal` : 'No streak yet. Hit your goal today to start one.';
+    $('stStreak').textContent = st.streak ? `${st.streak}-day streak of hitting your goal` : 'No streak yet. Hit your goal today to start one.';
+    const ds = st.distractions;
+    $('stDistToday').textContent = ds.today;
+    $('stDistWeek').textContent = ds.week;
+    $('stDistPer').textContent = ds.savedSessions ? ds.perSession.toFixed(1) : '–';
+    $('stDistClean').textContent = ds.savedSessions ? `${Math.round((ds.cleanSessions / ds.savedSessions) * 100)}%` : '–';
+    $('stDistClean').title = `${ds.cleanSessions} of ${ds.savedSessions} saved sessions had no distractions`;
+    renderHeatmap(st);
+    renderStreaks(st);
+    renderByTag(st);
     $('stFocusToday').textContent = P.dur(st.focusMs.today);
     $('stFocusWeek').textContent = P.dur(st.focusMs.week);
     $('stFocusAll').textContent = P.dur(st.focusMs.all);
@@ -301,7 +360,7 @@
     $('weekChart').innerHTML = st.last7.map((d, i) => {
       const day = new Date(d.date + 'T12:00:00').toLocaleDateString([], { weekday: 'short' });
       const hgt = (d.count / max) * 100;
-      return `<div class="col ${i === 6 ? 'today' : ''}" title="${d.date}: ${d.count} Pomodoros, ${P.dur(d.focusMs)}">
+      return `<div class="col ${i === 6 ? 'today' : ''}" title="${d.date}: ${d.count} Pomodoros, ${P.dur(d.focusMs)}, ${d.distractions} distraction${d.distractions === 1 ? '' : 's'}">
         <span class="num">${d.count || ''}</span><div class="bar ${d.count ? '' : 'zero'}" style="height:${d.count ? Math.max(4, hgt * 0.78) : 1}%"></div><span class="day">${day}</span></div>`;
     }).join('');
 
@@ -322,12 +381,110 @@
         }).join('')
       : '<tr><td class="empty">Tasks you check off will appear here with estimated vs actual Pomodoros.</td></tr>';
 
-    $('history').innerHTML = st.history.length
-      ? `<tr><th>Finished</th><th>Mode</th><th class="n">Focus</th><th>Task</th><th>Note</th><th></th></tr>` +
-        st.history.map((r) => `<tr><td>${fmtDate(r.completedAt)}</td><td><span class="dot" style="background:${r.color || '#888'}"></span>${P.esc(r.modeName)}</td>
-          <td class="n">${P.dur(r.focusMs)}${r.overtimeMs >= 60000 ? ` <span class="muted">(+${P.dur(r.overtimeMs)})</span>` : ''}</td>
-          <td>${P.esc(r.taskTitle || '')}</td><td class="note">${P.esc(r.note || '')}</td><td><span class="tag ${r.type}">${r.type}</span></td></tr>`).join('')
-      : '<tr><td class="empty">Finished Pomodoros will show up here.</td></tr>';
+    if (!editingRecordId) {
+      $('history').innerHTML = st.history.length
+        ? `<tr><th>Finished</th><th>Mode</th><th class="n">Focus</th><th>Tag</th><th>Task</th><th class="n" title="Distractions">Distr.</th><th>Note</th><th></th><th></th></tr>` +
+          st.history.map((r) => `<tr data-rec="${r.id}"><td>${fmtDate(r.completedAt)}</td><td><span class="dot" style="background:${r.color || '#888'}"></span>${P.esc(r.modeName)}</td>
+            <td class="n">${P.dur(r.focusMs)}${r.overtimeMs >= 60000 ? ` <span class="muted">(+${P.dur(r.overtimeMs)})</span>` : ''}</td>
+            <td>${tagLabel(r.tagId, r.tagName, r.tagColor)}</td>
+            <td>${P.esc(r.taskTitle || '')}</td><td class="n">${r.distractions || ''}</td><td class="note">${P.esc(r.note || '')}</td><td><span class="tag ${r.type}">${r.type}</span></td>
+            <td><button class="hist-edit" title="Edit tag and note">✎</button></td></tr>`).join('')
+        : '<tr><td class="empty">Finished Pomodoros will show up here.</td></tr>';
+    }
+  }
+
+  // history: edit a session's tag and note
+  let editingRecordId = null;
+  $('history').addEventListener('click', (e) => {
+    const btn = e.target.closest('.hist-edit');
+    if (!btn || editingRecordId) return;
+    const tr = btn.closest('tr');
+    const r = S.stats.history.find((x) => x.id === tr.dataset.rec);
+    if (!r) return;
+    editingRecordId = r.id;
+    const row = document.createElement('tr');
+    row.className = 'edit-row';
+    row.innerHTML = `<td colspan="9"><form><select aria-label="Tag">${tagOptions(r.tagId)}</select>
+      <input value="${P.esc(r.note || '')}" maxlength="280" placeholder="Note" aria-label="Note">
+      <button class="btn small primary">Save</button><button type="button" class="btn small ghost cancel">Cancel</button></form></td>`;
+    tr.after(row);
+    const form = row.querySelector('form');
+    const done = () => { editingRecordId = null; renderStats(); };
+    form.querySelector('input').focus();
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const id = editingRecordId;
+      editingRecordId = null;
+      await send('record-update', { id, tagId: form.querySelector('select').value || null, note: form.querySelector('input').value });
+      renderStats();
+    });
+    form.querySelector('.cancel').addEventListener('click', done);
+    form.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') done(); });
+  });
+
+  function renderHeatmap(st) {
+    const days = st.days;
+    const goalMs = (st.dailyFocusGoal || 0) * 60000;
+    const maxMs = Math.max(1, ...days.map((d) => d.focusMs));
+    // levels: relative to the focus goal when set, otherwise to your best day
+    const ref = goalMs || maxMs;
+    const level = (ms) => (!ms ? 0 : ms < ref * 0.25 ? 1 : ms < ref * 0.5 ? 2 : ms < ref ? 3 : 4);
+    const todayKey = days[days.length - 1].date;
+    let html = '';
+    ['Mon', '', 'Wed', '', 'Fri', '', ''].forEach((l, i) => { html += `<span class="dl" style="grid-column:1;grid-row:${i + 2}">${l}</span>`; });
+    days.forEach((d, i) => {
+      const w = Math.floor(i / 7);
+      const dow = i % 7;
+      const date = new Date(d.date + 'T12:00:00');
+      // label a month on the column holding its first Monday
+      if (dow === 0 && date.getDate() <= 7 && w < 52) {
+        html += `<span class="ml" style="grid-column:${w + 2};grid-row:1">${date.toLocaleDateString([], { month: 'short' })}</span>`;
+      }
+      const tip = `${date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}: ${d.focusMs ? `${P.dur(d.focusMs)}, ${d.count} Pomodoro${d.count === 1 ? '' : 's'}` : 'no focus'}${d.met ? ' · goal met' : ''}`;
+      html += `<span class="c l${level(d.focusMs)} ${d.met ? 'met' : ''} ${d.date === todayKey ? 'today' : ''}" style="grid-column:${w + 2};grid-row:${dow + 2}" title="${tip}"></span>`;
+    });
+    $('heatmap').innerHTML = html;
+    const active = days.filter((d) => d.focusMs > 0);
+    const total = active.reduce((a, d) => a + d.focusMs, 0);
+    $('heatSummary').textContent = `${active.length} active day${active.length === 1 ? '' : 's'} · ${P.dur(total)} in the last year`;
+    const wrap = $('heatmap').parentElement;
+    if (!renderHeatmap.scrolled && wrap.scrollWidth > wrap.clientWidth) { wrap.scrollLeft = wrap.scrollWidth; renderHeatmap.scrolled = true; }
+  }
+
+  function renderStreaks(st) {
+    const sk = st.streaks;
+    const s = S.settings;
+    $('skCurrent').textContent = `${sk.current} day${sk.current === 1 ? '' : 's'}`;
+    $('skLongest').textContent = sk.longest ? `${sk.longest.days} day${sk.longest.days === 1 ? '' : 's'}` : '0 days';
+    const fmtD = (k) => new Date(k + 'T12:00:00').toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+    $('skLongestDates').textContent = sk.longest ? (sk.longest.start === sk.longest.end ? fmtD(sk.longest.start) : `${fmtD(sk.longest.start)} – ${fmtD(sk.longest.end)}`) : '';
+    $('skGoalDays').textContent = sk.goalDays;
+    const max = Math.max(1, ...sk.history.map((r) => r.days));
+    $('streakList').innerHTML = sk.history.length
+      ? sk.history.map((r) => `<div class="streak-item ${r.current ? 'cur' : ''}"><span>${r.start === r.end ? fmtD(r.start) : `${fmtD(r.start)} – ${fmtD(r.end)}`}${r.current ? ' · now' : ''}</span>
+          <div class="sb"><div style="width:${(r.days / max) * 100}%"></div></div><b>${r.days}d</b></div>`).join('')
+      : '<div class="empty">Hit your daily goal to start a streak.</div>';
+    const parts = [];
+    if (s.dailyGoal > 0) parts.push(`${s.dailyGoal} Pomodoro${s.dailyGoal === 1 ? '' : 's'}`);
+    if (s.dailyFocusGoal > 0) parts.push(`${P.dur(s.dailyFocusGoal * 60000)} of focus`);
+    $('skRule').textContent = parts.length ? `A goal day means saving at least ${parts.join(' and ')}.` : 'No daily goal is set, so any day with a saved Pomodoro counts.';
+  }
+
+  function renderByTag(st) {
+    const rows = st.byTag;
+    const total = rows.reduce((a, r) => a + r.all, 0);
+    $('byTag').innerHTML = rows.length
+      ? `<tr><th>Tag</th><th class="n">Today</th><th class="n">This week</th><th class="n">All time</th></tr>` +
+        rows.map((r) => {
+          const tg = P.tag(S, r.tagId);
+          const name = tg ? tg.name : r.name;
+          const color = tg ? tg.color : r.color;
+          const pct = total ? (r.all / total) * 100 : 0;
+          return `<tr><td><span class="ttag"><i style="background:${color}"></i>${P.esc(name)}${r.removed ? ' <span class="muted">(removed)</span>' : ''}</span>
+            <div class="share" title="${Math.round(pct)}% of all focus time"><div style="width:${pct}%;background:${color}"></div></div></td>
+            <td class="n">${P.dur(r.today)}</td><td class="n">${P.dur(r.week)}</td><td class="n">${P.dur(r.all)}${total ? ` <span class="muted">${Math.round(pct)}%</span>` : ''}</td></tr>`;
+        }).join('')
+      : '<tr><td class="empty">Add tags in Settings, then pick one on the Focus tab before you start.</td></tr>';
   }
   $('resetToday').addEventListener('click', () => { if (confirm("Delete today's saved, discarded and skipped sessions? This can't be undone.")) send('stats-reset-today'); });
   $('resetAll').addEventListener('click', () => { if (confirm("Delete ALL session history and stats? Tasks are kept, but their Pomodoro counts reset. This can't be undone.")) send('stats-reset-all'); });
@@ -438,6 +595,50 @@
     } catch (e) { toast(e.message); }
   });
 
+  /* ---------------------------------------------------------- tags editor */
+  let tagsSig = '';
+  function renderTagsEditor() {
+    const tags = S.settings.tags;
+    const sig = tags.map((x) => x.id + x.name + x.color).join('|');
+    const box = $('tagsEditor');
+    if (sig === tagsSig || box.contains(document.activeElement)) return;
+    tagsSig = sig;
+    box.innerHTML = tags.length
+      ? tags.map((x, i) => `<div class="tag-ed-row" data-i="${i}">
+          <input type="color" value="${x.color}" data-f="color" aria-label="Colour">
+          <input value="${P.esc(x.name)}" maxlength="24" data-f="name" aria-label="Name">
+          <button class="rm" title="Remove tag (past sessions keep their tag in stats)">✕</button></div>`).join('')
+      : '<div class="muted small">No tags yet.</div>';
+  }
+  async function saveTags(tags) {
+    try { await P.saveSettings({ tags }); tagsSig = ''; } catch (e) { toast(e.message); }
+  }
+  $('tagsEditor').addEventListener('change', (e) => {
+    const row = e.target.closest('.tag-ed-row');
+    if (!row || !e.target.dataset.f) return;
+    const tags = S.settings.tags.map((x) => ({ ...x }));
+    const tg = tags[Number(row.dataset.i)];
+    if (e.target.dataset.f === 'name' && !e.target.value.trim()) { e.target.value = tg.name; return; }
+    tg[e.target.dataset.f] = e.target.value;
+    saveTags(tags);
+  });
+  $('tagsEditor').addEventListener('click', (e) => {
+    if (!e.target.classList.contains('rm')) return;
+    const i = Number(e.target.closest('.tag-ed-row').dataset.i);
+    const tg = S.settings.tags[i];
+    if (!confirm(`Remove the tag "${tg.name}"? Past sessions keep it in your stats.`)) return;
+    saveTags(S.settings.tags.filter((_, j) => j !== i));
+  });
+  $('tagAddForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('tagAddName').value.trim();
+    if (!name) return;
+    await saveTags([...S.settings.tags, { name, color: $('tagAddColor').value }]);
+    $('tagAddName').value = '';
+    const used = new Set(S.settings.tags.map((x) => x.color));
+    $('tagAddColor').value = DEFAULT_COLORS.find((c) => !used.has(c)) || '#888888';
+  });
+
   /* ---------------------------------------------------------- overlay tab */
   function fitPreview() {
     const box = $('previewBox');
@@ -450,6 +651,7 @@
   $('urlControl').textContent = `${location.origin}/control`;
   $('urlFocus').textContent = `${location.origin}/focus`;
   fetch('/api/info').then((r) => r.json()).then((info) => {
+    $('btnPower').hidden = !info.canShutdown;
     const local = /^(localhost|127\.|\[::1\])/.test(location.host);
     if (!local) return;
     $('lanInfo').innerHTML = info.lanUrls && info.lanUrls.length
@@ -467,6 +669,25 @@
     }
   }));
 
+  /* --------------------------------------------- stop (downloaded app only) */
+  let stopped = false;
+  function showStopped() {
+    stopped = true;
+    $('stopped').hidden = false;
+    document.title = 'Stopped · OBS Pomodoro';
+  }
+  $('btnPower').addEventListener('click', async () => {
+    const running = S && (S.timer.status === 'running' || S.timer.status === 'overtime');
+    const msg = 'Stop OBS Pomodoro?\n\nThe timer, the OBS overlay and the focus view stop until you open the app again. Your settings and history are saved.'
+      + (running ? '\n\nA session is running. Its clock keeps counting while the app is off; pause it first if you want to stop the time.' : '');
+    if (!confirm(msg)) return;
+    try {
+      const r = await fetch('/api/shutdown', { method: 'POST' });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not stop the app.');
+      showStopped();
+    } catch (e) { toast(e.message); }
+  });
+
   /* ------------------------------------------------------------ controls */
   $('btnToggle').addEventListener('click', () => send('toggle'));
   $('btnReset').addEventListener('click', () => send('reset'));
@@ -476,6 +697,16 @@
     const b = e.target.closest('[data-mode]');
     if (b) send('mode', { modeId: b.dataset.mode });
   });
+  $('tagRow').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tag]');
+    if (b) send('tag-set', { id: b.dataset.tag || null });
+  });
+  async function logDistraction() {
+    if (!S || !canDistract(S)) return;
+    try { await P.send('distraction'); toast('Distraction logged'); } catch (e) { toast(e.message); }
+  }
+  $('btnDistract').addEventListener('click', logDistraction);
+  $('btnUndoDistract').addEventListener('click', () => send('distraction-undo'));
 
   document.addEventListener('keydown', (e) => {
     if (!S || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -484,6 +715,7 @@
     if (e.code === 'Space') { e.preventDefault(); send('toggle'); }
     else if (e.key === 'r' || e.key === 'R') send('reset');
     else if (e.key === 's' || e.key === 'S' || e.key === 'n' || e.key === 'N') send('skip');
+    else if (e.key === 'd' || e.key === 'D') logDistraction();
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (!isFinished(S.timer)) send('adjust', { deltaMs: e.shiftKey ? 300000 : 60000 }); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); if (!isFinished(S.timer)) send('adjust', { deltaMs: e.shiftKey ? -300000 : -60000 }); }
     else if (/^[1-9]$/.test(e.key)) {
@@ -497,12 +729,14 @@
   P.connect({
     state(s) { S = s; render(); },
     signal(sig) {
+      if (sig.type === 'shutdown') { showStopped(); return; }
       if (!S) return;
       if (sig.type === 'complete' && S.settings.sound.control) P.chime(S.settings.sound.volume, sig.kind);
     },
     status(ok) {
       $('conn').className = 'conn ' + (ok ? 'ok' : 'bad');
-      $('connText').textContent = ok ? 'Live' : 'Reconnecting…';
+      $('connText').textContent = ok ? 'Live' : stopped ? 'Stopped' : 'Reconnecting…';
+      if (ok && stopped) { stopped = false; $('stopped').hidden = true; }
     },
   });
   setInterval(tick, 250);
