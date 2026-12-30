@@ -6,10 +6,9 @@ Pick the file for your computer. There's nothing to install: download it, open i
 |---|---|
 | Windows | `OBS-Pomodoro-windows-x64.exe` |
 | Mac with Apple silicon (M1, M2, M3, M4…) | `OBS-Pomodoro-macos-arm64.zip` |
-| Mac with an Intel processor | `OBS-Pomodoro-macos-x64.zip` |
 | Linux | `OBS-Pomodoro-linux-x64.tar.gz` |
 
-Not sure which Mac you have? Apple menu → **About This Mac**: "Chip: Apple M…" means Apple silicon, "Processor: Intel" means Intel.
+Not sure which Mac you have? Apple menu → **About This Mac**: "Chip: Apple M…" means Apple silicon. Macs with an Intel processor aren't supported by the download; run OBS Pomodoro with Docker or from the source code instead (see the README).
 
 **Windows:** double-click the `.exe`. The first time, Windows may say *"Windows protected your PC"*. Click **More info → Run anyway**. If Windows Firewall asks, allow access on **private networks** so your phone can reach the timer.
 

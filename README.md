@@ -16,8 +16,9 @@ Go to the **[latest release](https://github.com/w3rew0lf/obs-pomodoro/releases/l
 |---|---|
 | Windows | `OBS-Pomodoro-windows-x64.exe` |
 | Mac with Apple silicon (M1 and newer) | `OBS-Pomodoro-macos-arm64.zip` |
-| Mac with an Intel processor | `OBS-Pomodoro-macos-x64.zip` |
 | Linux | `OBS-Pomodoro-linux-x64.tar.gz` |
+
+Macs with an Intel processor aren't supported by the download (Node's one-file apps don't run there). Use [Docker](#run-it-with-docker-alternative) or [run it from the source code](#run-it-from-the-source-code) instead.
 
 1. Open it. **Windows:** double-click the `.exe`. **Mac:** double-click the `.zip`, then open **OBS Pomodoro** (you can drag it into Applications first). **Linux:** extract it and run `./obs-pomodoro`.
 2. The control panel opens in your browser. OBS Pomodoro runs quietly in the background with no window. Opening it again while it's running just opens the control panel.
@@ -228,7 +229,7 @@ The result is in `dist/`: `OBS-Pomodoro-windows-x64.exe` on Windows (built witho
 
 The power button and `POST /api/shutdown` only exist in the downloaded app. Under Docker or `npm start`, the container or the terminal stops the server.
 
-**Releasing:** push a version tag and GitHub Actions builds Windows, Mac (Apple silicon and Intel) and Linux versions, tests that each one starts, and publishes them as a GitHub release with download instructions, a SHA-256 hash for every file (`SHA256SUMS.txt` and a table in the notes) and build provenance attestations:
+**Releasing:** push a version tag and GitHub Actions builds Windows, Mac (Apple silicon) and Linux versions, tests that each one starts, and publishes them as a GitHub release with download instructions, a SHA-256 hash for every file (`SHA256SUMS.txt` and a table in the notes) and build provenance attestations:
 
 ```bash
 git tag v1.1.0

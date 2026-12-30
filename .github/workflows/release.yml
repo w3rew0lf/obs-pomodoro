@@ -24,7 +24,8 @@ jobs:
         include:
           - { os: windows-latest, target: windows-x64 }
           - { os: macos-latest, target: macos-arm64 }      # Apple silicon (M1 and newer)
-          - { os: macos-15-intel, target: macos-x64 }      # Intel Macs
+          # No Intel Mac build: Node's single executable apps don't support macOS x64
+          # (the program is refused at launch). Intel Mac users can use Docker or run from source.
           - { os: ubuntu-latest, target: linux-x64 }
     defaults:
       run:
