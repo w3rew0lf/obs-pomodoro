@@ -11,6 +11,7 @@
   --over: #f5a524;
   --bg: #0b0d10;
   --text: #f3f4f6;
+  --digits: #f2ece1; /* warm off-white for the big timer digits */
   --muted: rgba(243, 244, 246, 0.55);
   --track: rgba(255, 255, 255, 0.1);
   --safe-t: env(safe-area-inset-top, 0px);
@@ -55,6 +56,7 @@ button { font: inherit; color: inherit; }
 .dot { width: .7em; height: .7em; border-radius: 50%; background: var(--accent); transition: background .6s; }
 .time {
   font-family: "Inter Timer", "Segoe UI", system-ui, sans-serif;
+  color: var(--digits);
   --hk: 1; /* shrinks the height limit when the Save/Discard bar takes space */
   font-size: min(30vw, calc(50vh * var(--hk))); font-weight: 700; font-optical-sizing: auto; line-height: 1; letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums; font-feature-settings: "tnum";
@@ -184,7 +186,7 @@ button { font: inherit; color: inherit; }
 }
 
 /* ---------------- minimal black & white theme ---------------- */
-.theme-mono { --bg: #000; --text: #fff; --muted: rgba(255,255,255,.5); --track: rgba(255,255,255,.14); --accent: #fff !important; --over: #fff; }
+.theme-mono { --bg: #000; --text: #fff; --muted: rgba(255,255,255,.5); --track: rgba(255,255,255,.14); --accent: #fff !important; --over: var(--digits); }
 .theme-mono .ambient, .theme-mono .dot, .theme-mono .chip i { display: none; }
 .theme-mono .mode { font-weight: 500; letter-spacing: .3em; }
 .theme-mono .progress { height: 1px; width: min(56vw, 720px); }

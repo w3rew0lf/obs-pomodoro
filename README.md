@@ -1,4 +1,4 @@
-# Focus Timer: Pomodoro with an OBS overlay
+# OBS Pomodoro: Pomodoro with an OBS overlay
 
 A local Pomodoro timer with two views:
 
